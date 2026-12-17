@@ -226,38 +226,36 @@ button:disabled {
   padding: 32px 30px 28px;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .landing-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
+  justify-content: center;
+  margin-bottom: 14px;
 }
 
-.brand-mark {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px;
-  padding: 3px;
-  background: var(--brand-ink);
-  flex-shrink: 0;
-}
-
-.brand-mark span {
-  border-radius: 3px;
-}
-
-.landing-title {
-  margin: 0;
-  font-size: clamp(1.85rem, 4.5vw, 2.35rem);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
+.landing-logo {
+  display: block;
+  width: min(240px, 68vw);
+  height: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 14px rgba(24, 24, 27, 0.09));
+  user-select: none;
 }
 
 .landing-subtitle {
+  text-align: center;
   margin: 10px 0 24px;
   color: var(--ink-secondary);
   font-size: 0.98rem;
@@ -385,12 +383,13 @@ button:disabled {
   min-width: 0;
 }
 
-.header-title {
-  margin: 0;
-  font-size: 1.05rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
+.header-logo {
+  display: block;
+  height: 40px;
+  width: auto;
+  object-fit: contain;
+  flex-shrink: 0;
+  user-select: none;
 }
 
 .room-pill {
@@ -1664,8 +1663,8 @@ button:disabled {
     gap: 6px;
   }
 
-  .header-title {
-    font-size: 0.9rem;
+  .header-logo {
+    height: 32px;
   }
 
   .room-pill {

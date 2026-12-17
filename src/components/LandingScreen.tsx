@@ -39,13 +39,14 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
 
         <div className="landing-body">
           <div className="landing-brand">
-            <div className="brand-mark" aria-hidden="true">
-              <span style={{ background: '#E07A5F' }} />
-              <span style={{ background: '#F2CC8F' }} />
-              <span style={{ background: '#3D998B' }} />
-              <span style={{ background: '#4F6D9A' }} />
-            </div>
-            <h1 className="landing-title">ChromaCue</h1>
+            <img
+              src="./logo.webp"
+              alt="Lo Yola"
+              className="landing-logo"
+              width={250}
+              height={168}
+            />
+            <h1 className="sr-only">Lo Yola</h1>
           </div>
 
           <p className="landing-subtitle">

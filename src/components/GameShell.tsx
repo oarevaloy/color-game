@@ -114,13 +114,12 @@ export const GameShell: React.FC<GameShellProps> = ({ engine }) => {
     <div className="game-shell">
       <header className="game-header">
         <div className="header-left">
-          <div className="brand-mark" style={{ width: 28, height: 28 }} aria-hidden="true">
-            <span style={{ background: '#E07A5F' }} />
-            <span style={{ background: '#F2CC8F' }} />
-            <span style={{ background: '#3D998B' }} />
-            <span style={{ background: '#4F6D9A' }} />
-          </div>
-          <h1 className="header-title">ChromaCue</h1>
+          <img
+            src="./logo.webp"
+            alt="Lo Yola"
+            className="header-logo"
+          />
+          <h1 className="sr-only">Lo Yola</h1>
 
           {roomCode && (
             <button

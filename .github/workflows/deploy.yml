@@ -1,4 +1,4 @@
-name: Deploy ChromaCue to GitHub Pages
+name: Deploy Lo Yola to GitHub Pages
 
 on:
   push:

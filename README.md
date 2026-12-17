@@ -1,4 +1,4 @@
-# ChromaCue
+# Lo Yola
 
 Juego multijugador en línea por turnos para adivinar colores inspirado en **Hues and Cues**, hecho con **React**, **TypeScript**, **Vite** y **PlayroomKit**. Pensado para disfrutarse tanto en computadora como en celular.
 

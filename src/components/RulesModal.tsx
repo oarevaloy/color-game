@@ -20,11 +20,11 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onClose }) => {
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Cómo jugar a ChromaCue"
+      aria-label="Cómo jugar a Lo Yola"
     >
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>Cómo jugar a ChromaCue</h2>
+          <h2>Cómo jugar a Lo Yola</h2>
           <button
             type="button"
             className="icon-btn"
