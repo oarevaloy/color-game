@@ -1,7 +1,15 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { insertCoin } from 'playroomkit';
 import { GameShell } from './components/GameShell';
 import { LandingScreen } from './components/LandingScreen';
+import {
+  clearLegacyPlayroomHash,
+  loadSavedProfile,
+  normalizeRoomCode,
+  readInviteRoomCodeFromUrl,
+  saveProfile,
+  type PlayerCustomProfile,
+} from './game/profile';
 import {
   usePlayroomGameEngine,
   usePracticeGameEngine,
@@ -9,85 +17,119 @@ import {
 
 type SessionMode = 'landing' | 'playroom' | 'practice';
 
-const PlayroomSession: React.FC = () => {
-  const engine = usePlayroomGameEngine();
+const PlayroomSession: React.FC<{
+  initialProfile: PlayerCustomProfile;
+  onProfilePersisted: (next: PlayerCustomProfile) => void;
+}> = ({ initialProfile, onProfilePersisted }) => {
+  const engine = usePlayroomGameEngine(initialProfile, onProfilePersisted);
   return <GameShell engine={engine} />;
 };
 
-const PracticeSession: React.FC<{ playerName: string }> = ({ playerName }) => {
-  const engine = usePracticeGameEngine(playerName);
+const PracticeSession: React.FC<{
+  initialProfile: PlayerCustomProfile;
+  onProfilePersisted: (next: PlayerCustomProfile) => void;
+}> = ({ initialProfile, onProfilePersisted }) => {
+  const engine = usePracticeGameEngine(initialProfile, onProfilePersisted);
   return <GameShell engine={engine} />;
 };
 
 export function App() {
-  const hasInviteHash =
-    typeof window !== 'undefined' && window.location.hash.includes('r=');
-
   const [sessionMode, setSessionMode] = useState<SessionMode>('landing');
-  const [practiceName, setPracticeName] = useState('Tú');
-  const [connecting, setConnecting] = useState(hasInviteHash);
+  const [profile, setProfile] = useState<PlayerCustomProfile>(() =>
+    loadSavedProfile()
+  );
+  const [invitedRoomCode, setInvitedRoomCode] = useState<string>(() =>
+    readInviteRoomCodeFromUrl()
+  );
+  const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
   const coinStartedRef = useRef(false);
 
-  const launchPlayroom = useCallback(async () => {
-    if (coinStartedRef.current) return;
-    coinStartedRef.current = true;
-    setConnecting(true);
-    setConnectError(null);
-
-    try {
-      await insertCoin({
-        maxPlayersPerRoom: 10,
-      });
-      setSessionMode('playroom');
-    } catch (err) {
-      coinStartedRef.current = false;
-      setConnectError(
-        err instanceof Error
-          ? `No se pudo conectar con Playroom: ${err.message}. Puedes reintentar o jugar sin conexión contra Bots.`
-          : 'No se pudo conectar con Playroom. Revisa tu conexión o prueba el modo Práctica contra Bots.'
-      );
-    } finally {
-      setConnecting(false);
-    }
+  const handleChangeProfile = useCallback((next: PlayerCustomProfile) => {
+    setProfile(next);
+    saveProfile(next);
   }, []);
 
-  // Si el usuario abre un enlace de invitación de Playroom (#r=XXXX), entra directo
-  useEffect(() => {
-    if (!hasInviteHash || coinStartedRef.current) return;
-    coinStartedRef.current = true;
-    insertCoin({ maxPlayersPerRoom: 10 })
-      .then(() => {
+  const connectPlayroom = useCallback(
+    async (targetRoomCode?: string) => {
+      if (coinStartedRef.current) return;
+      coinStartedRef.current = true;
+      setConnecting(true);
+      setConnectError(null);
+
+      // Persistir perfil antes de entrar a la sala
+      const finalProfile: PlayerCustomProfile = {
+        ...profile,
+        name: profile.name.trim() || 'Jugador',
+      };
+      setProfile(finalProfile);
+      saveProfile(finalProfile);
+
+      // Limpiar cualquier hash #r= antiguo para que Playroom respete roomCode
+      clearLegacyPlayroomHash();
+
+      const cleanCode = targetRoomCode ? normalizeRoomCode(targetRoomCode) : '';
+
+      try {
+        await insertCoin({
+          skipLobby: true,
+          maxPlayersPerRoom: 10,
+          ...(cleanCode ? { roomCode: cleanCode } : {}),
+        });
         setSessionMode('playroom');
-      })
-      .catch((err) => {
+      } catch (err) {
         coinStartedRef.current = false;
         setConnectError(
           err instanceof Error
-            ? `No se pudo conectar con Playroom: ${err.message}. Puedes reintentar o jugar sin conexión contra Bots.`
-            : 'No se pudo conectar con Playroom. Revisa tu conexión o prueba el modo Práctica contra Bots.'
+            ? `No se pudo conectar a la sala: ${err.message}. Puedes reintentar o practicar contra Bots.`
+            : 'No se pudo conectar a la sala. Revisa tu conexión o prueba el modo Práctica contra Bots.'
         );
-      })
-      .finally(() => {
+      } finally {
         setConnecting(false);
-      });
-  }, [hasInviteHash]);
+      }
+    },
+    [profile]
+  );
 
   if (sessionMode === 'playroom') {
-    return <PlayroomSession />;
+    return (
+      <PlayroomSession
+        initialProfile={profile}
+        onProfilePersisted={handleChangeProfile}
+      />
+    );
   }
 
   if (sessionMode === 'practice') {
-    return <PracticeSession playerName={practiceName} />;
+    return (
+      <PracticeSession
+        initialProfile={profile}
+        onProfilePersisted={handleChangeProfile}
+      />
+    );
   }
 
   return (
     <LandingScreen
+      profile={profile}
+      onChangeProfile={handleChangeProfile}
+      invitedRoomCode={invitedRoomCode}
+      onClearInvitedRoom={() => {
+        setInvitedRoomCode('');
+        if (typeof window !== 'undefined') {
+          window.history.replaceState(null, '', window.location.pathname);
+        }
+      }}
       connecting={connecting}
       connectError={connectError}
-      onPlayOnline={launchPlayroom}
-      onPlayPractice={(name) => {
-        setPracticeName(name);
+      onCreateRoom={() => void connectPlayroom()}
+      onJoinRoom={(code) => void connectPlayroom(code)}
+      onPlayPractice={() => {
+        const finalProfile: PlayerCustomProfile = {
+          ...profile,
+          name: profile.name.trim() || 'Tú',
+        };
+        handleChangeProfile(finalProfile);
         setSessionMode('practice');
       }}
     />

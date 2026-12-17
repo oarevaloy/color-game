@@ -1,5 +1,19 @@
 import React, { useState } from 'react';
-import { Bot, Check, Copy, Play, Trash2, Users } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  Copy,
+  Pencil,
+  Play,
+  Share2,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import {
+  AVATAR_CHOICES,
+  PIN_COLOR_CHOICES,
+  buildInviteUrl,
+} from '../game/profile';
 import { BOT_ROSTER } from '../game/rules';
 import type { GameEngine } from '../game/useGameEngine';
 
@@ -13,7 +27,9 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
     roomCode,
     match,
     players,
+    me,
     isHost,
+    updateMyProfile,
     updateSettings,
     addBot,
     removeBot,
@@ -21,18 +37,34 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
   } = engine;
 
   const [copied, setCopied] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
 
   const canAddMoreBots = match.bots.length < BOT_ROSTER.length && players.length < 10;
   const canStart = players.length >= 2;
+  const inviteUrl = roomCode ? buildInviteUrl(roomCode) : '';
+  const canNativeShare =
+    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const handleCopyInvite = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(inviteUrl || window.location.href);
     } catch {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      // ignorar
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleNativeShare = async () => {
+    if (!canNativeShare || !roomCode) return;
+    try {
+      await navigator.share({
+        title: 'loyola — Únete a mi sala',
+        text: `¡Juguemos loyola! Entra a la sala ${roomCode}:`,
+        url: inviteUrl,
+      });
+    } catch {
+      // el usuario canceló la hoja de compartir
     }
   };
 
@@ -46,7 +78,7 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
           <h2>{mode === 'playroom' ? 'Sala multijugador' : 'Mesa de práctica'}</h2>
           <p className="studio-card-sub">
             {mode === 'playroom'
-              ? 'Comparte el enlace de tu sala para que tus amigos se unan desde su celular o computadora; Playroom sincroniza todo automáticamente.'
+              ? 'Comparte el enlace o el código de sala para que tus amigos se unan desde su celular o computadora.'
               : 'Juega al instante contra bots o invita amigos cuando quieras en el modo en línea.'}
           </p>
 
@@ -56,15 +88,28 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
                 <div className="invite-code-label">Código de sala</div>
                 <div className="invite-code-value mono">{roomCode}</div>
               </div>
-              <button
-                id="copy-invite-btn"
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={handleCopyInvite}
-              >
-                {copied ? <Check size={15} /> : <Copy size={15} />}
-                {copied ? '¡Enlace copiado!' : 'Copiar enlace'}
-              </button>
+              <div className="invite-box-actions">
+                <button
+                  id="copy-invite-btn"
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleCopyInvite}
+                >
+                  {copied ? <Check size={15} /> : <Copy size={15} />}
+                  {copied ? '¡Copiado!' : 'Copiar enlace'}
+                </button>
+                {canNativeShare && (
+                  <button
+                    id="share-invite-btn"
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={handleNativeShare}
+                  >
+                    <Share2 size={15} />
+                    Compartir
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -76,9 +121,7 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
                     className="player-avatar"
                     style={{ backgroundColor: player.color }}
                   >
-                    {player.photo ? (
-                      <img src={player.photo} alt={player.name} />
-                    ) : player.avatarEmoji ? (
+                    {player.avatarEmoji ? (
                       <span>{player.avatarEmoji}</span>
                     ) : (
                       player.name.slice(0, 2).toUpperCase()
@@ -91,6 +134,18 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
                     {player.isBot && <span className="tiny-tag">Bot</span>}
                   </div>
                 </div>
+
+                {player.isMe && (
+                  <button
+                    id="edit-profile-toggle"
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setEditingProfile((v) => !v)}
+                  >
+                    <Pencil size={13} />
+                    {editingProfile ? 'Listo' : 'Editar'}
+                  </button>
+                )}
 
                 {isHost && player.isBot && (
                   <button
@@ -105,6 +160,57 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
               </div>
             ))}
           </div>
+
+          {editingProfile && me && (
+            <div className="inline-profile-editor">
+              <div className="profile-picker-group">
+                <label htmlFor="lobby-name-input" className="profile-field-label">
+                  Tu apodo
+                </label>
+                <input
+                  id="lobby-name-input"
+                  type="text"
+                  className="text-input"
+                  value={me.name}
+                  onChange={(e) => updateMyProfile({ name: e.target.value })}
+                  maxLength={18}
+                />
+              </div>
+
+              <div className="profile-picker-group">
+                <span className="profile-field-label">Avatar</span>
+                <div className="avatar-grid compact">
+                  {AVATAR_CHOICES.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      className={`avatar-chip ${me.avatarEmoji === emoji ? 'active' : ''}`}
+                      onClick={() => updateMyProfile({ avatarEmoji: emoji })}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="profile-picker-group">
+                <span className="profile-field-label">Color de ficha</span>
+                <div className="color-dot-row">
+                  {PIN_COLOR_CHOICES.map((c) => (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      aria-label={c.label}
+                      title={c.label}
+                      className={`color-dot-chip ${me.color === c.hex ? 'active' : ''}`}
+                      style={{ backgroundColor: c.hex }}
+                      onClick={() => updateMyProfile({ color: c.hex })}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
 
           {isHost && (
             <button

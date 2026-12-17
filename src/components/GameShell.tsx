@@ -8,6 +8,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { buildInviteUrl } from '../game/profile';
 import { soundFx } from '../game/sound';
 import type { GameEngine } from '../game/useGameEngine';
 import { ColorBoard } from './ColorBoard';
@@ -67,7 +68,8 @@ export const GameShell: React.FC<GameShellProps> = ({ engine }) => {
 
   const handleCopyRoomLink = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      const url = roomCode ? buildInviteUrl(roomCode) : window.location.href;
+      await navigator.clipboard.writeText(url);
     } catch {
       // ignorar
     }

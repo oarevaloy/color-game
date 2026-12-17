@@ -6,6 +6,12 @@ import {
   useMultiplayerState,
   usePlayersList,
 } from 'playroomkit';
+import {
+  AVATAR_CHOICES,
+  PIN_COLOR_CHOICES,
+  syncRoomCodeToUrl,
+  type PlayerCustomProfile,
+} from './profile';
 import { BOT_ROSTER, generateBotClues, generateBotGuess } from './rules';
 import { soundFx } from './sound';
 import {
@@ -37,6 +43,7 @@ export interface GameEngine {
   isMyTurnToGuess: boolean;
   activeGuesserId: string | null;
   canSeeSecretTarget: boolean;
+  updateMyProfile: (patch: Partial<PlayerCustomProfile>) => void;
   updateSettings: (patch: Partial<GameSettings>) => void;
   addBot: () => void;
   removeBot: (botId: string) => void;
@@ -57,8 +64,18 @@ function useSharedEngineController(params: {
   players: UnifiedPlayer[];
   myId: string;
   isHost: boolean;
+  updateMyProfile: (patch: Partial<PlayerCustomProfile>) => void;
 }): GameEngine {
-  const { mode, roomCode, match, commitMatch, players, myId, isHost } = params;
+  const {
+    mode,
+    roomCode,
+    match,
+    commitMatch,
+    players,
+    myId,
+    isHost,
+    updateMyProfile,
+  } = params;
 
   const matchRef = useRef(match);
   const playersRef = useRef(players);
@@ -115,7 +132,7 @@ function useSharedEngineController(params: {
     match.phase === 'gameover' ||
     match.cueGiverId === myId;
 
-  // Audio feedback when phase changes or it becomes your turn
+  // Audio feedback cuando cambia la fase o llega tu turno
   const prevTurnSignalRef = useRef<string>('');
   useEffect(() => {
     const signal = `${match.phase}:${match.turnIndex}:${isMyTurnToGiveCue}:${isMyTurnToGuess}`;
@@ -216,7 +233,7 @@ function useSharedEngineController(params: {
     commitMatch(resetMatchToSetup(matchRef.current));
   }, [isHost, commitMatch]);
 
-  // Host-only: automate bot actions & handle disconnected players cleanly
+  // Solo el anfitrión automatiza bots y maneja desconexiones a mitad de turno
   useEffect(() => {
     if (!isHost) return;
     const cur = match;
@@ -227,7 +244,6 @@ function useSharedEngineController(params: {
     const activeIds = new Set(players.map((p) => p.id));
     const botIds = new Set(cur.bots.map((b) => b.id));
 
-    // Guard: if the Cue Giver disconnected during cue1 or cue2, skip cleanly
     if (
       (cur.phase === 'cue1' || cur.phase === 'cue2') &&
       !activeIds.has(cur.cueGiverId)
@@ -243,7 +259,6 @@ function useSharedEngineController(params: {
       return () => window.clearTimeout(timer);
     }
 
-    // Bot as Cue Giver (Cue 1)
     if (cur.phase === 'cue1' && botIds.has(cur.cueGiverId)) {
       const timer = window.setTimeout(() => {
         const latest = matchRef.current;
@@ -256,7 +271,6 @@ function useSharedEngineController(params: {
       return () => window.clearTimeout(timer);
     }
 
-    // Bot as Cue Giver (Cue 2)
     if (cur.phase === 'cue2' && botIds.has(cur.cueGiverId)) {
       const timer = window.setTimeout(() => {
         const latest = matchRef.current;
@@ -267,7 +281,6 @@ function useSharedEngineController(params: {
       return () => window.clearTimeout(timer);
     }
 
-    // Guessing phases: bot turn OR disconnected guesser auto-skip
     if (cur.phase === 'guess1' || cur.phase === 'guess2') {
       const round: 1 | 2 = cur.phase === 'guess1' ? 1 : 2;
       const placedSet = new Set(
@@ -278,7 +291,6 @@ function useSharedEngineController(params: {
         const currentGuesser = cur.guessQueue[cur.activeGuesserIndex];
         if (!currentGuesser) return;
 
-        // Disconnected guesser? Skip immediately
         if (!activeIds.has(currentGuesser)) {
           const timer = window.setTimeout(() => {
             const latest = matchRef.current;
@@ -303,7 +315,6 @@ function useSharedEngineController(params: {
           return () => window.clearTimeout(timer);
         }
 
-        // Bot's sequential turn to guess
         if (botIds.has(currentGuesser) && !placedSet.has(currentGuesser)) {
           const timer = window.setTimeout(() => {
             const latest = matchRef.current;
@@ -322,7 +333,6 @@ function useSharedEngineController(params: {
           return () => window.clearTimeout(timer);
         }
       } else {
-        // Simultaneous mode: let any unplaced bot drop its marker staggered nicely
         const pendingBot = cur.guessQueue.find(
           (id) => botIds.has(id) && !placedSet.has(id)
         );
@@ -356,6 +366,7 @@ function useSharedEngineController(params: {
     isMyTurnToGuess,
     activeGuesserId,
     canSeeSecretTarget,
+    updateMyProfile,
     updateSettings,
     addBot,
     removeBot,
@@ -370,10 +381,13 @@ function useSharedEngineController(params: {
 }
 
 /**
- * PlayroomKit-backed multiplayer engine.
- * Must only be mounted AFTER `insertCoin()` resolves.
+ * Motor multijugador con PlayroomKit en modo skipLobby: true.
+ * Sincroniza el perfil personalizado de cada jugador mediante player.setState('profile', ...).
  */
-export function usePlayroomGameEngine(): GameEngine {
+export function usePlayroomGameEngine(
+  initialProfile: PlayerCustomProfile,
+  onProfilePersisted: (next: PlayerCustomProfile) => void
+): GameEngine {
   const [rawMatch, setRawMatch] = useMultiplayerState<MatchState>(
     'chromacue_match_v1',
     INITIAL_MATCH_STATE
@@ -384,6 +398,45 @@ export function usePlayroomGameEngine(): GameEngine {
   const match: MatchState = rawMatch ?? INITIAL_MATCH_STATE;
   const self = myPlayer();
   const myId = self?.id ?? '';
+  const roomCode = getRoomCode() ?? null;
+
+  const [localProfile, setLocalProfile] = useState<PlayerCustomProfile>(initialProfile);
+  const localProfileRef = useRef(localProfile);
+
+  useEffect(() => {
+    localProfileRef.current = localProfile;
+  }, [localProfile]);
+
+  // Publicar perfil inicial al entrar a la sala y mantener #sala=XXXX en la URL
+  useEffect(() => {
+    if (self) {
+      self.setState('profile', localProfileRef.current, true);
+    }
+  }, [self]);
+
+  useEffect(() => {
+    syncRoomCodeToUrl(roomCode);
+  }, [roomCode]);
+
+  const updateMyProfile = useCallback(
+    (patch: Partial<PlayerCustomProfile>) => {
+      const next: PlayerCustomProfile = {
+        ...localProfileRef.current,
+        ...patch,
+      };
+      setLocalProfile(next);
+      onProfilePersisted(next);
+      const currentSelf = myPlayer();
+      if (currentSelf) {
+        currentSelf.setState(
+          'profile',
+          { ...next, name: next.name.trim() || 'Jugador' },
+          true
+        );
+      }
+    },
+    [onProfilePersisted]
+  );
 
   const commitMatch = useCallback(
     (next: MatchState) => {
@@ -394,14 +447,30 @@ export function usePlayroomGameEngine(): GameEngine {
 
   const players: UnifiedPlayer[] = useMemo(() => {
     const humanPlayers: UnifiedPlayer[] = playroomPlayers.map((p, idx) => {
-      const profile = p.getProfile();
+      const custom = p.getState('profile') as Partial<PlayerCustomProfile> | undefined;
+      const isMe = p.id === myId;
+      const fallbackColor =
+        PIN_COLOR_CHOICES[idx % PIN_COLOR_CHOICES.length].hex;
+      const fallbackEmoji =
+        AVATAR_CHOICES[idx % AVATAR_CHOICES.length];
+
+      const name = isMe
+        ? localProfile.name.trim() || custom?.name || `Jugador ${idx + 1}`
+        : custom?.name?.trim() || `Jugador ${idx + 1}`;
+      const color = isMe
+        ? localProfile.color
+        : custom?.color || fallbackColor;
+      const avatarEmoji = isMe
+        ? localProfile.avatarEmoji
+        : custom?.avatarEmoji || fallbackEmoji;
+
       return {
         id: p.id,
-        name: profile?.name || `Jugador ${idx + 1}`,
-        color: profile?.color?.hexString || '#2563EB',
-        photo: profile?.photo,
+        name,
+        color,
+        avatarEmoji,
         isBot: false,
-        isMe: p.id === myId,
+        isMe,
         isHost: idx === 0,
       };
     });
@@ -417,9 +486,7 @@ export function usePlayroomGameEngine(): GameEngine {
     }));
 
     return [...humanPlayers, ...botPlayers];
-  }, [playroomPlayers, myId, match.bots]);
-
-  const roomCode = getRoomCode() ?? null;
+  }, [playroomPlayers, myId, match.bots, localProfile]);
 
   return useSharedEngineController({
     mode: 'playroom',
@@ -429,13 +496,17 @@ export function usePlayroomGameEngine(): GameEngine {
     players,
     myId,
     isHost: host,
+    updateMyProfile,
   });
 }
 
 /**
- * Local single-device practice engine (same rules, instant 3 AI bots).
+ * Motor local de práctica contra bots (mismas reglas y perfil personalizado).
  */
-export function usePracticeGameEngine(playerName: string): GameEngine {
+export function usePracticeGameEngine(
+  initialProfile: PlayerCustomProfile,
+  onProfilePersisted: (next: PlayerCustomProfile) => void
+): GameEngine {
   const [match, setMatch] = useState<MatchState>(() => ({
     ...INITIAL_MATCH_STATE,
     bots: BOT_ROSTER.slice(0, 3),
@@ -445,14 +516,33 @@ export function usePracticeGameEngine(playerName: string): GameEngine {
     },
   }));
 
+  const [localProfile, setLocalProfile] = useState<PlayerCustomProfile>(initialProfile);
+  const localProfileRef = useRef(localProfile);
+
+  useEffect(() => {
+    localProfileRef.current = localProfile;
+  }, [localProfile]);
+
+  const updateMyProfile = useCallback(
+    (patch: Partial<PlayerCustomProfile>) => {
+      const next: PlayerCustomProfile = {
+        ...localProfileRef.current,
+        ...patch,
+      };
+      setLocalProfile(next);
+      onProfilePersisted(next);
+    },
+    [onProfilePersisted]
+  );
+
   const myId = 'local-player';
 
   const players: UnifiedPlayer[] = useMemo(() => {
     const human: UnifiedPlayer = {
       id: myId,
-      name: playerName.trim() || 'Tú',
-      color: '#1D4ED8',
-      avatarEmoji: '🎨',
+      name: localProfile.name.trim() || 'Tú',
+      color: localProfile.color,
+      avatarEmoji: localProfile.avatarEmoji,
       isBot: false,
       isMe: true,
       isHost: true,
@@ -467,7 +557,7 @@ export function usePracticeGameEngine(playerName: string): GameEngine {
       isHost: false,
     }));
     return [human, ...botPlayers];
-  }, [playerName, match.bots]);
+  }, [localProfile, match.bots]);
 
   return useSharedEngineController({
     mode: 'practice',
@@ -477,5 +567,6 @@ export function usePracticeGameEngine(playerName: string): GameEngine {
     players,
     myId,
     isHost: true,
+    updateMyProfile,
   });
 }
