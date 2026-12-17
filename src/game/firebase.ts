@@ -23,9 +23,7 @@ import {
 export const ALLOWED_HOST_EMAIL = 'osarlo22@gmail.com';
 
 export const firebaseConfig = {
-  apiKey:
-    import.meta.env.VITE_FIREBASE_API_KEY ||
-    'AIzaSyCQw3ARZAWTlRdZl7wmVLx-ihE8SnfKQyA',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? '',
   authDomain:
     import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ||
     'color-game-e66bf.firebaseapp.com',

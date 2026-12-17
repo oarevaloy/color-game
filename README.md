@@ -18,7 +18,10 @@ Juego multijugador en línea por turnos para adivinar colores inspirado en **Hue
 
 ## Desarrollo local
 
+Copia `.env.example` a `.env.local` y coloca tu `VITE_FIREBASE_API_KEY` de Firebase Console:
+
 ```bash
+cp .env.example .env.local
 npm install
 npm run dev
 ```
