@@ -1,4 +1,4 @@
-# Lo Yola
+# loyola
 
 Juego multijugador en línea por turnos para adivinar colores inspirado en **Hues and Cues**, hecho con **React**, **TypeScript**, **Vite** y **PlayroomKit**. Pensado para disfrutarse tanto en computadora como en celular.
 
@@ -14,7 +14,7 @@ Juego multijugador en línea por turnos para adivinar colores inspirado en **Hue
   3. **Pista 2 (hasta 2 palabras)** y **Ronda 2 (orden inverso)**: Quien da pistas puede afinar la pista o revelar directo; los adivinadores colocan su segunda ficha en orden inverso.
   4. **Revelación con marco 3×3**: Tono exacto = **3 pts**, dentro del marco 3×3 = **2 pts**, borde exterior = **1 pt**, más **1 pt** para quien dio las pistas por cada ficha dentro del marco 3×3 (máx. 9 pts).
 - **Optimizado para celulares**: Zoom (`Ajustar`, `1.8×`, `2.6×`), pellizco para acercar, encabezados fijos y selección con confirmación para evitar toques accidentales.
-- **Bots IA opcionales y modo práctica**: Agrega bots a salas pequeñas o practica solo en cualquier momento.
+- **Bots opcionales y modo práctica**: Agrega bots a salas pequeñas o practica solo en cualquier momento.
 
 ## Desarrollo local
 

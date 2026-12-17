@@ -150,7 +150,7 @@ export const ColorBoard: React.FC<ColorBoardProps> = ({
   const gridWidthPercent = zoomScale <= 1 ? '100%' : `${Math.round(zoomScale * 100)}%`;
 
   return (
-    <section className="board-frame" aria-label="Tablero Lo Yola de 480 colores">
+    <section className="board-frame" aria-label="Tablero loyola de 480 colores">
       <div className="board-toolbar">
         <div className="board-hover-readout">
           {readoutCell ? (

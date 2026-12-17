@@ -41,12 +41,12 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
           <div className="landing-brand">
             <img
               src="./logo.webp"
-              alt="Lo Yola"
+              alt="loyola"
               className="landing-logo"
               width={250}
               height={168}
             />
-            <h1 className="sr-only">Lo Yola</h1>
+            <h1 className="sr-only">loyola</h1>
           </div>
 
           <p className="landing-subtitle">
@@ -106,21 +106,6 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
           </div>
 
           {connectError && <div className="landing-error">{connectError}</div>}
-
-          <div className="landing-features">
-            <div className="landing-feature">
-              <strong>480 tonos OKLCH</strong>
-              <span>Espectro 16×30 perceptualmente uniforme</span>
-            </div>
-            <div className="landing-feature">
-              <strong>Turnos en línea</strong>
-              <span>Salas instantáneas con PlayroomKit</span>
-            </div>
-            <div className="landing-feature">
-              <strong>Listo para móvil</strong>
-              <span>Zoom táctil y confirmación sin errores</span>
-            </div>
-          </div>
         </div>
       </div>
     </div>

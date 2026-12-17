@@ -47,7 +47,7 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
           <p className="studio-card-sub">
             {mode === 'playroom'
               ? 'Comparte el enlace de tu sala para que tus amigos se unan desde su celular o computadora; Playroom sincroniza todo automáticamente.'
-              : 'Juega al instante contra bots inteligentes de color o invita amigos cuando quieras en el modo en línea.'}
+              : 'Juega al instante contra bots o invita amigos cuando quieras en el modo en línea.'}
           </p>
 
           {mode === 'playroom' && roomCode && (
@@ -88,7 +88,7 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
                     <span className="player-name">{player.name}</span>
                     {player.isMe && <span className="tiny-tag you">Tú</span>}
                     {player.isHost && <span className="tiny-tag host">Anfitrión</span>}
-                    {player.isBot && <span className="tiny-tag">Bot IA</span>}
+                    {player.isBot && <span className="tiny-tag">Bot</span>}
                   </div>
                 </div>
 
@@ -115,7 +115,7 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
               onClick={addBot}
             >
               <Bot size={15} />
-              Agregar Bot IA ({match.bots.length}/{BOT_ROSTER.length})
+              Agregar Bot ({match.bots.length}/{BOT_ROSTER.length})
             </button>
           )}
         </section>
@@ -198,7 +198,7 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
               {!canStart && (
                 <p className="setting-hint" style={{ marginTop: 10, textAlign: 'center' }}>
                   <Users size={13} style={{ display: 'inline', marginRight: 5 }} />
-                  Se necesitan al menos 2 jugadores — invita a un amigo o pulsa «Agregar Bot IA».
+                  Se necesitan al menos 2 jugadores — invita a un amigo o pulsa «Agregar Bot».
                 </p>
               )}
             </>
