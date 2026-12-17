@@ -1,13 +1,13 @@
 # loyola
 
-Juego multijugador en línea por turnos para adivinar colores inspirado en **Hues and Cues**, hecho con **React**, **TypeScript**, **Vite** y **PlayroomKit**. Pensado para disfrutarse tanto en computadora como en celular.
+Juego multijugador en línea por turnos para adivinar colores inspirado en **Hues and Cues**, hecho con **React**, **TypeScript**, **Vite** y **Trystero** (WebRTC P2P sin servidor). Pensado para disfrutarse tanto en computadora como en celular.
 
 **Jugar en vivo (GitHub Pages):** https://oarevaloy.github.io/color-game/
 
 ## Características
 
 - **Tablero de 480 colores en OKLCH (16 × 30)**: Filas (`A–P`) y columnas (`1–30`) perceptualmente uniformes para distinguir cada tono con claridad.
-- **Multijugador sin servidor propio con PlayroomKit**: Crea una sala, comparte el enlace de invitación (`#r=...`) y sincroniza turnos en tiempo real para hasta 10 jugadores.
+- **Multijugador P2P gratuito sin servidor con Trystero**: Crea una sala, comparte el enlace de invitación (`#sala=...`) o el código de 4 letras y sincroniza turnos directamente entre dispositivos para hasta 10 jugadores, sin cuentas ni límites diarios.
 - **Dinámica clásica de Hues & Cues por turnos**:
   1. **Pista 1 (1 palabra)**: Quien da pistas elige 1 de 4 colores secretos y escribe una sola palabra (bloquea nombres básicos de colores y coordenadas).
   2. **Ronda 1**: Los demás colocan su primera ficha en sentido horario en casillas libres.

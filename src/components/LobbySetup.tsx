@@ -25,6 +25,7 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
   const {
     mode,
     roomCode,
+    connectionNote,
     match,
     players,
     me,
@@ -75,14 +76,14 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
       <div className="setup-grid">
         {/* Izquierda: Jugadores e invitación */}
         <section className="studio-card">
-          <h2>{mode === 'playroom' ? 'Sala multijugador' : 'Mesa de práctica'}</h2>
+          <h2>{mode === 'online' ? 'Sala multijugador' : 'Mesa de práctica'}</h2>
           <p className="studio-card-sub">
-            {mode === 'playroom'
+            {mode === 'online'
               ? 'Comparte el enlace o el código de sala para que tus amigos se unan desde su celular o computadora.'
               : 'Juega al instante contra bots o invita amigos cuando quieras en el modo en línea.'}
           </p>
 
-          {mode === 'playroom' && roomCode && (
+          {mode === 'online' && roomCode && (
             <div className="invite-box">
               <div>
                 <div className="invite-code-label">Código de sala</div>
@@ -111,6 +112,12 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
                 )}
               </div>
             </div>
+          )}
+
+          {mode === 'online' && connectionNote && (
+            <p className="setting-hint" style={{ marginBottom: 12 }}>
+              {connectionNote}
+            </p>
           )}
 
           <div className="setup-players-list">

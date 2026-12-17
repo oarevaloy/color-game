@@ -128,17 +128,17 @@ export const GameShell: React.FC<GameShellProps> = ({ engine }) => {
               type="button"
               className="room-pill"
               title={
-                mode === 'playroom'
+                mode === 'online'
                   ? 'Copiar enlace de invitación'
                   : 'Modo práctica local'
               }
-              onClick={mode === 'playroom' ? handleCopyRoomLink : undefined}
+              onClick={mode === 'online' ? handleCopyRoomLink : undefined}
             >
               <span className="room-label">
-                {mode === 'playroom' ? 'Sala' : 'Modo'}
+                {mode === 'online' ? 'Sala' : 'Modo'}
               </span>
               <span className="mono">{roomCode}</span>
-              {mode === 'playroom' &&
+              {mode === 'online' &&
                 (copiedCode ? <Check size={13} /> : <Copy size={13} />)}
             </button>
           )}

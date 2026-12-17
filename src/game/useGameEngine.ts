@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  getRoomCode,
-  myPlayer,
-  useIsHost,
-  useMultiplayerState,
-  usePlayersList,
-} from 'playroomkit';
+import { joinRoom, type Room, type SharedState, type UserState } from 'trystero';
 import {
   AVATAR_CHOICES,
   PIN_COLOR_CHOICES,
@@ -33,8 +27,9 @@ import {
 } from './types';
 
 export interface GameEngine {
-  mode: 'playroom' | 'practice';
+  mode: 'online' | 'practice';
   roomCode: string | null;
+  connectionNote: string | null;
   match: MatchState;
   players: UnifiedPlayer[];
   me: UnifiedPlayer | null;
@@ -56,9 +51,17 @@ export interface GameEngine {
   playAgain: () => void;
 }
 
+interface UserPresence extends PlayerCustomProfile {
+  joinedAt: number;
+  isCreator: boolean;
+}
+
+const APP_ID = 'loyola-color-game-v1';
+
 function useSharedEngineController(params: {
-  mode: 'playroom' | 'practice';
+  mode: 'online' | 'practice';
   roomCode: string | null;
+  connectionNote: string | null;
   match: MatchState;
   commitMatch: (next: MatchState) => void;
   players: UnifiedPlayer[];
@@ -69,6 +72,7 @@ function useSharedEngineController(params: {
   const {
     mode,
     roomCode,
+    connectionNote,
     match,
     commitMatch,
     players,
@@ -358,6 +362,7 @@ function useSharedEngineController(params: {
   return {
     mode,
     roomCode,
+    connectionNote,
     match,
     players,
     me,
@@ -381,42 +386,158 @@ function useSharedEngineController(params: {
 }
 
 /**
- * Motor multijugador con PlayroomKit en modo skipLobby: true.
- * Sincroniza el perfil personalizado de cada jugador mediante player.setState('profile', ...).
+ * Motor multijugador P2P sin servidor usando Trystero (WebRTC + relays públicos Nostr).
+ * Gratis, sin límites diarios, sin cuentas y sin backend.
  */
-export function usePlayroomGameEngine(
+export function useOnlineGameEngine(
+  roomCode: string,
+  isCreator: boolean,
   initialProfile: PlayerCustomProfile,
   onProfilePersisted: (next: PlayerCustomProfile) => void
 ): GameEngine {
-  const [rawMatch, setRawMatch] = useMultiplayerState<MatchState>(
-    'chromacue_match_v1',
-    INITIAL_MATCH_STATE
+  const [match, setMatch] = useState<MatchState>(INITIAL_MATCH_STATE);
+  const [myId, setMyId] = useState<string>('');
+  const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
+  const [remoteProfiles, setRemoteProfiles] = useState<Record<string, UserPresence>>({});
+  const [connectionNote, setConnectionNote] = useState<string | null>(
+    'Conectando sala…'
   );
-  const playroomPlayers = usePlayersList(true);
-  const host = useIsHost();
-
-  const match: MatchState = rawMatch ?? INITIAL_MATCH_STATE;
-  const self = myPlayer();
-  const myId = self?.id ?? '';
-  const roomCode = getRoomCode() ?? null;
 
   const [localProfile, setLocalProfile] = useState<PlayerCustomProfile>(initialProfile);
   const localProfileRef = useRef(localProfile);
+  const [joinedAt] = useState<number>(() => Date.now());
+
+  const roomRef = useRef<Room | null>(null);
+  const matchSlotRef = useRef<SharedState<MatchState> | null>(null);
+  const profileSlotRef = useRef<UserState<UserPresence | null> | null>(null);
 
   useEffect(() => {
     localProfileRef.current = localProfile;
   }, [localProfile]);
 
-  // Publicar perfil inicial al entrar a la sala y mantener #sala=XXXX en la URL
-  useEffect(() => {
-    if (self) {
-      self.setState('profile', localProfileRef.current, true);
-    }
-  }, [self]);
-
   useEffect(() => {
     syncRoomCodeToUrl(roomCode);
   }, [roomCode]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const room = joinRoom(
+      {
+        appId: APP_ID,
+        identity: 'none',
+        maxUsers: 10,
+        trickleIce: true,
+      },
+      roomCode
+    );
+    roomRef.current = room;
+
+    const matchSlot = room.makeState<MatchState>(
+      'loyola_match_v1',
+      INITIAL_MATCH_STATE as unknown as MatchState & Record<string, never>
+    );
+    const profileSlot = room.makeUserState<UserPresence>('loyola_profile_v1');
+
+    matchSlotRef.current = matchSlot;
+    profileSlotRef.current = profileSlot;
+
+    const refreshPresence = (selfUid: string) => {
+      if (cancelled) return;
+      const users = Object.keys(room.getUsers());
+      const uniqueIds = Array.from(new Set([selfUid, ...users])).filter(Boolean);
+      setOnlineUserIds(uniqueIds);
+
+      const allProfiles = profileSlot.getAll();
+      const cleaned: Record<string, UserPresence> = {};
+      for (const [uid, val] of Object.entries(allProfiles)) {
+        if (val) cleaned[uid] = val;
+      }
+      setRemoteProfiles(cleaned);
+    };
+
+    const unsubMatch = matchSlot.onChange((nextVal) => {
+      if (!cancelled && nextVal) {
+        setMatch(nextVal);
+      }
+    }, { replay: true });
+
+    const unsubProfile = profileSlot.onChange(() => {
+      if (!cancelled && myIdRef.current) {
+        refreshPresence(myIdRef.current);
+      }
+    }, { replay: true });
+
+    const myIdRef = { current: '' };
+
+    const unsubJoin = room.onUserJoin(() => {
+      if (!cancelled && myIdRef.current) {
+        setConnectionNote(null);
+        refreshPresence(myIdRef.current);
+      }
+    }, { replay: true });
+
+    const unsubLeave = room.onUserLeave(() => {
+      if (!cancelled && myIdRef.current) {
+        refreshPresence(myIdRef.current);
+      }
+    });
+
+    const unsubError = room.onError((err) => {
+      if (cancelled) return;
+      if (err.code === 'relay-failed') {
+        setConnectionNote('Red inestable — intentando reconectar…');
+      } else if (err.code === 'peer-connect-failed') {
+        setConnectionNote(
+          'Una conexión directa tardó demasiado (posible red corporativa estricta).'
+        );
+      }
+    });
+
+    room.ready
+      .then(() => room.getSelf())
+      .then(async (selfInfo) => {
+        if (cancelled) return;
+        myIdRef.current = selfInfo.userId;
+        setMyId(selfInfo.userId);
+        setConnectionNote(null);
+
+        const presence: UserPresence = {
+          name: localProfileRef.current.name.trim() || 'Jugador',
+          color: localProfileRef.current.color,
+          avatarEmoji: localProfileRef.current.avatarEmoji,
+          joinedAt,
+          isCreator,
+        };
+        await profileSlot.set(presence);
+        refreshPresence(selfInfo.userId);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setConnectionNote('No se pudo inicializar la sala P2P.');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      unsubMatch();
+      unsubProfile();
+      unsubJoin();
+      unsubLeave();
+      unsubError();
+      roomRef.current = null;
+      matchSlotRef.current = null;
+      profileSlotRef.current = null;
+      void room.leave();
+    };
+  }, [roomCode, isCreator, joinedAt]);
+
+  const commitMatch = useCallback((next: MatchState) => {
+    setMatch(next);
+    if (matchSlotRef.current) {
+      void matchSlotRef.current.set(next);
+    }
+  }, []);
 
   const updateMyProfile = useCallback(
     (patch: Partial<PlayerCustomProfile>) => {
@@ -426,54 +547,67 @@ export function usePlayroomGameEngine(
       };
       setLocalProfile(next);
       onProfilePersisted(next);
-      const currentSelf = myPlayer();
-      if (currentSelf) {
-        currentSelf.setState(
-          'profile',
-          { ...next, name: next.name.trim() || 'Jugador' },
-          true
-        );
+
+      if (profileSlotRef.current) {
+        const presence: UserPresence = {
+          name: next.name.trim() || 'Jugador',
+          color: next.color,
+          avatarEmoji: next.avatarEmoji,
+          joinedAt,
+          isCreator,
+        };
+        void profileSlotRef.current.set(presence);
       }
     },
-    [onProfilePersisted]
+    [onProfilePersisted, isCreator, joinedAt]
   );
 
-  const commitMatch = useCallback(
-    (next: MatchState) => {
-      setRawMatch(next, true);
-    },
-    [setRawMatch]
-  );
+  // Orden determinista: creador primero, luego por hora de llegada y userId.
+  // El índice 0 siempre es el Anfitrión (si sale, el siguiente hereda automáticamente).
+  const { players, isHost } = useMemo(() => {
+    const activeIds =
+      onlineUserIds.length > 0 ? onlineUserIds : myId ? [myId] : [];
 
-  const players: UnifiedPlayer[] = useMemo(() => {
-    const humanPlayers: UnifiedPlayer[] = playroomPlayers.map((p, idx) => {
-      const custom = p.getState('profile') as Partial<PlayerCustomProfile> | undefined;
-      const isMe = p.id === myId;
-      const fallbackColor =
-        PIN_COLOR_CHOICES[idx % PIN_COLOR_CHOICES.length].hex;
-      const fallbackEmoji =
-        AVATAR_CHOICES[idx % AVATAR_CHOICES.length];
-
-      const name = isMe
-        ? localProfile.name.trim() || custom?.name || `Jugador ${idx + 1}`
-        : custom?.name?.trim() || `Jugador ${idx + 1}`;
-      const color = isMe
-        ? localProfile.color
-        : custom?.color || fallbackColor;
-      const avatarEmoji = isMe
-        ? localProfile.avatarEmoji
-        : custom?.avatarEmoji || fallbackEmoji;
+    const humanEntries = activeIds.map((uid, idx) => {
+      const isMe = uid === myId;
+      const synced = remoteProfiles[uid];
+      const fallbackColor = PIN_COLOR_CHOICES[idx % PIN_COLOR_CHOICES.length].hex;
+      const fallbackEmoji = AVATAR_CHOICES[idx % AVATAR_CHOICES.length];
 
       return {
-        id: p.id,
-        name,
-        color,
-        avatarEmoji,
-        isBot: false,
+        id: uid,
+        name: isMe
+          ? localProfile.name.trim() || synced?.name || 'Jugador'
+          : synced?.name?.trim() || `Jugador ${idx + 1}`,
+        color: isMe ? localProfile.color : synced?.color || fallbackColor,
+        avatarEmoji: isMe
+          ? localProfile.avatarEmoji
+          : synced?.avatarEmoji || fallbackEmoji,
+        joinedAt: isMe
+          ? synced?.joinedAt ?? joinedAt
+          : synced?.joinedAt ?? Number.MAX_SAFE_INTEGER,
+        isCreator: isMe ? isCreator : Boolean(synced?.isCreator),
         isMe,
-        isHost: idx === 0,
       };
     });
+
+    humanEntries.sort((a, b) => {
+      if (a.isCreator !== b.isCreator) return a.isCreator ? -1 : 1;
+      if (a.joinedAt !== b.joinedAt) return a.joinedAt - b.joinedAt;
+      return a.id.localeCompare(b.id);
+    });
+
+    const hostId = humanEntries[0]?.id ?? myId;
+
+    const humanPlayers: UnifiedPlayer[] = humanEntries.map((h) => ({
+      id: h.id,
+      name: h.name,
+      color: h.color,
+      avatarEmoji: h.avatarEmoji,
+      isBot: false,
+      isMe: h.isMe,
+      isHost: h.id === hostId,
+    }));
 
     const botPlayers: UnifiedPlayer[] = (match.bots ?? []).map((b) => ({
       id: b.id,
@@ -485,17 +619,21 @@ export function usePlayroomGameEngine(
       isHost: false,
     }));
 
-    return [...humanPlayers, ...botPlayers];
-  }, [playroomPlayers, myId, match.bots, localProfile]);
+    return {
+      players: [...humanPlayers, ...botPlayers],
+      isHost: Boolean(myId) && hostId === myId,
+    };
+  }, [onlineUserIds, myId, remoteProfiles, localProfile, isCreator, match.bots, joinedAt]);
 
   return useSharedEngineController({
-    mode: 'playroom',
+    mode: 'online',
     roomCode,
+    connectionNote,
     match,
     commitMatch,
     players,
     myId,
-    isHost: host,
+    isHost,
     updateMyProfile,
   });
 }
@@ -562,6 +700,7 @@ export function usePracticeGameEngine(
   return useSharedEngineController({
     mode: 'practice',
     roomCode: 'PRÁCTICA',
+    connectionNote: null,
     match,
     commitMatch: setMatch,
     players,
