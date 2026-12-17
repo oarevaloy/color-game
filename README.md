@@ -2,7 +2,7 @@
 
 Juego multijugador en línea por turnos para adivinar colores inspirado en **Hues and Cues**, hecho con **React**, **TypeScript**, **Vite** y **Firebase Realtime Database**. Pensado para disfrutarse tanto en computadora como en celular.
 
-**Jugar en vivo (GitHub Pages):** https://oarevaloy.github.io/color-game/
+**Jugar en vivo (Firebase Hosting):** https://color-game-e66bf.web.app/
 
 ## Características
 

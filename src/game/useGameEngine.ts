@@ -4,12 +4,10 @@ import {
   onValue,
   ref,
   remove,
-  runTransaction,
   set,
 } from 'firebase/database';
 import {
   db,
-  getOrCreateTabPlayerId,
   hydrateMatchState,
   sanitizeForFirebase,
 } from './firebase';
@@ -402,11 +400,11 @@ function useSharedEngineController(params: {
  */
 export function useOnlineGameEngine(
   roomCode: string,
+  myId: string,
   isCreator: boolean,
   initialProfile: PlayerCustomProfile,
   onProfilePersisted: (next: PlayerCustomProfile) => void
 ): GameEngine {
-  const [myId] = useState<string>(() => getOrCreateTabPlayerId());
   const [joinedAt] = useState<number>(() => Date.now());
   const [match, setMatch] = useState<MatchState>(INITIAL_MATCH_STATE);
   const [remotePlayers, setRemotePlayers] = useState<
@@ -466,11 +464,6 @@ export function useOnlineGameEngine(
         .then(() => set(myPlayerRef, presence))
         .then(() => {
           setConnectionNote(null);
-          if (isCreator) {
-            return runTransaction(matchPathRef, (current) =>
-              current === null ? sanitizeForFirebase(INITIAL_MATCH_STATE) : current
-            );
-          }
         })
         .catch(handleDbError);
     });

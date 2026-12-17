@@ -3,7 +3,9 @@ import {
   ArrowRight,
   Bot,
   Loader2,
+  LogOut,
   Plus,
+  ShieldCheck,
   Shuffle,
   Users,
 } from 'lucide-react';
@@ -20,7 +22,9 @@ interface LandingScreenProps {
   onChangeProfile: (next: PlayerCustomProfile) => void;
   invitedRoomCode: string;
   onClearInvitedRoom: () => void;
-  connecting: boolean;
+  hostEmail: string | null;
+  onSignOutHost: () => void;
+  connectingAction: 'create' | 'join' | null;
   connectError: string | null;
   onCreateRoom: () => void;
   onJoinRoom: (roomCode: string) => void;
@@ -32,13 +36,16 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
   onChangeProfile,
   invitedRoomCode,
   onClearInvitedRoom,
-  connecting,
+  hostEmail,
+  onSignOutHost,
+  connectingAction,
   connectError,
   onCreateRoom,
   onJoinRoom,
   onPlayPractice,
 }) => {
   const [joinCode, setJoinCode] = useState('');
+  const busy = connectingAction !== null;
 
   // Muestra curada de 15 tonos de la fila central vibrante del tablero OKLCH
   const ribbonSwatches = useMemo(() => {
@@ -111,7 +118,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
             </div>
           )}
 
-          {/* Selector de perfil personalizado (reemplaza el lobby de Playroom) */}
+          {/* Selector de perfil personalizado */}
           <div className="profile-builder">
             <div className="profile-top-row">
               <div
@@ -205,10 +212,10 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
                 id="join-invited-btn"
                 type="button"
                 className="btn btn-primary btn-full"
-                disabled={connecting}
+                disabled={busy}
                 onClick={() => onJoinRoom(invitedRoomCode)}
               >
-                {connecting ? (
+                {connectingAction === 'join' ? (
                   <>
                     <Loader2 size={18} className="spin" />
                     Entrando a la sala {invitedRoomCode}…
@@ -226,21 +233,43 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
                   id="play-online-btn"
                   type="button"
                   className="btn btn-primary btn-full"
-                  disabled={connecting}
+                  disabled={busy}
                   onClick={onCreateRoom}
                 >
-                  {connecting ? (
+                  {connectingAction === 'create' ? (
                     <>
                       <Loader2 size={18} className="spin" />
-                      Creando sala en línea…
+                      {hostEmail ? 'Creando sala…' : 'Verificando anfitrión con Google…'}
                     </>
                   ) : (
                     <>
                       <Plus size={18} />
-                      Crear sala en línea
+                      {hostEmail ? 'Crear sala en línea' : 'Crear sala (acceso anfitrión)'}
                     </>
                   )}
                 </button>
+
+                {hostEmail ? (
+                  <div className="host-auth-bar">
+                    <span className="host-auth-status">
+                      <ShieldCheck size={14} />
+                      Anfitrión: {hostEmail}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={onSignOutHost}
+                      style={{ padding: '4px 8px', fontSize: '0.74rem' }}
+                    >
+                      <LogOut size={13} />
+                      Salir
+                    </button>
+                  </div>
+                ) : (
+                  <p className="host-auth-hint">
+                    Solo el anfitrión inicia sesión con Google · tus amigos se unen con el código sin crear cuenta.
+                  </p>
+                )}
 
                 <form className="join-code-row" onSubmit={handleJoinSubmit}>
                   <input
@@ -258,11 +287,17 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
                     id="join-room-btn"
                     type="submit"
                     className="btn btn-secondary"
-                    disabled={connecting || joinCode.trim().length < 2}
+                    disabled={busy || joinCode.trim().length < 2}
                     style={{ whiteSpace: 'nowrap' }}
                   >
-                    Unirse
-                    <ArrowRight size={16} />
+                    {connectingAction === 'join' ? (
+                      <Loader2 size={16} className="spin" />
+                    ) : (
+                      <>
+                        Unirse
+                        <ArrowRight size={16} />
+                      </>
+                    )}
                   </button>
                 </form>
               </>
@@ -274,7 +309,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
               id="play-practice-btn"
               type="button"
               className="btn btn-secondary btn-full"
-              disabled={connecting}
+              disabled={busy}
               onClick={onPlayPractice}
             >
               <Bot size={17} />

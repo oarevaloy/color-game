@@ -1,5 +1,17 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
-import { getDatabase, type Database } from 'firebase/database';
+import {
+  GoogleAuthProvider,
+  getAuth,
+  getRedirectResult,
+  signInAnonymously,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type Auth,
+  type User,
+} from 'firebase/auth';
+import { get, getDatabase, ref, set, type Database } from 'firebase/database';
+import type { PlayerCustomProfile } from './profile';
 import {
   INITIAL_MATCH_STATE,
   type BotParticipant,
@@ -8,41 +20,194 @@ import {
   type RoundScoreSummary,
 } from './types';
 
-export const FIREBASE_DATABASE_URL =
-  import.meta.env.VITE_FIREBASE_DATABASE_URL ||
-  'https://color-game-e66bf-default-rtdb.firebaseio.com';
+export const ALLOWED_HOST_EMAIL = 'osarlo22@gmail.com';
 
-const app = getApps().length
-  ? getApp()
-  : initializeApp({
-      databaseURL: FIREBASE_DATABASE_URL,
-    });
+export const firebaseConfig = {
+  apiKey:
+    import.meta.env.VITE_FIREBASE_API_KEY ||
+    'AIzaSyCQw3ARZAWTlRdZl7wmVLx-ihE8SnfKQyA',
+  authDomain:
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ||
+    'color-game-e66bf.firebaseapp.com',
+  databaseURL:
+    import.meta.env.VITE_FIREBASE_DATABASE_URL ||
+    'https://color-game-e66bf-default-rtdb.firebaseio.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'color-game-e66bf',
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ||
+    'color-game-e66bf.firebasestorage.app',
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '666239502718',
+  appId:
+    import.meta.env.VITE_FIREBASE_APP_ID ||
+    '1:666239502718:web:392373bee8602a4bc58b2f',
+  measurementId:
+    import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-5TXJN6XW21',
+};
+
+const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 export const db: Database = getDatabase(app);
+export const auth: Auth = getAuth(app);
 
-const TAB_ID_KEY = 'loyola_tab_player_id_v1';
+const PENDING_CREATE_KEY = 'loyola_pending_create_room_v1';
+
+export function isAuthorizedHostUser(user: User | null): boolean {
+  if (!user || user.isAnonymous || !user.email) return false;
+  return user.email.toLowerCase() === ALLOWED_HOST_EMAIL.toLowerCase();
+}
+
+export function markPendingCreateRoom(pending: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (pending) {
+      window.sessionStorage.setItem(PENDING_CREATE_KEY, '1');
+    } else {
+      window.sessionStorage.removeItem(PENDING_CREATE_KEY);
+    }
+  } catch {
+    // ignorar
+  }
+}
+
+export function hasPendingCreateRoom(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(PENDING_CREATE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 /**
- * ID estable por pestaña (sessionStorage):
- * - Dos pestañas en el mismo navegador son 2 jugadores distintos.
- * - Recargar la página o despertar el celular bloqueado conserva tu mismo asiento y puntos.
+ * Inicia sesión con Google para el anfitrión autorizado.
+ * Si el navegador móvil bloquea ventanas emergentes, usa signInWithRedirect automáticamente.
  */
-export function getOrCreateTabPlayerId(): string {
-  if (typeof window === 'undefined') {
-    return `p_${Math.random().toString(36).slice(2, 10)}`;
+export async function signInHostWithGoogle(): Promise<User | null> {
+  if (isAuthorizedHostUser(auth.currentUser)) {
+    return auth.currentUser;
+  }
+
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+
+  try {
+    const result = await signInWithPopup(auth, provider);
+    if (!isAuthorizedHostUser(result.user)) {
+      await signOut(auth);
+      throw new Error(
+        `Solo el anfitrión autorizado (${ALLOWED_HOST_EMAIL}) puede crear salas nuevas. Si te invitaron, entra con el enlace o código de sala.`
+      );
+    }
+    return result.user;
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      markPendingCreateRoom(true);
+      await signInWithRedirect(auth, provider);
+      return null;
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      throw new Error('Inicio de sesión con Google cancelado.');
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error(
+        'Este dominio aún no está autorizado en Firebase Authentication (Settings → Authorized domains).'
+      );
+    }
+    if (code === 'auth/operation-not-allowed') {
+      throw new Error(
+        'Activa el proveedor de Google en Firebase Console → Authentication → Sign-in method.'
+      );
+    }
+    throw err instanceof Error ? err : new Error('No se pudo iniciar sesión con Google.');
+  }
+}
+
+/**
+ * Completa un inicio de sesión con Google por redirección (Safari móvil) si existía.
+ */
+export async function resolveHostRedirectResult(): Promise<User | null> {
+  try {
+    const result = await getRedirectResult(auth);
+    if (!result?.user) return null;
+    if (!isAuthorizedHostUser(result.user)) {
+      markPendingCreateRoom(false);
+      await signOut(auth);
+      throw new Error(
+        `Solo el anfitrión autorizado (${ALLOWED_HOST_EMAIL}) puede crear salas nuevas.`
+      );
+    }
+    return result.user;
+  } catch (err) {
+    markPendingCreateRoom(false);
+    throw err;
+  }
+}
+
+/**
+ * Inicia sesión anónima silenciosa para amigos invitados (sin pantallas de login).
+ */
+export async function signInGuestAnonymously(): Promise<User> {
+  if (auth.currentUser) {
+    return auth.currentUser;
   }
   try {
-    const existing = window.sessionStorage.getItem(TAB_ID_KEY);
-    if (existing) return existing;
-    const fresh =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? `p_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`
-        : `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    window.sessionStorage.setItem(TAB_ID_KEY, fresh);
-    return fresh;
-  } catch {
-    return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const cred = await signInAnonymously(auth);
+    return cred.user;
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
+      throw new Error(
+        'Activa el acceso Anónimo en Firebase Console → Authentication → Sign-in method.'
+      );
+    }
+    throw new Error('No se pudo conectar como invitado. Intenta de nuevo.');
   }
+}
+
+export async function signOutCurrentUser(): Promise<void> {
+  await signOut(auth);
+}
+
+/**
+ * Crea una nueva sala en RTDB (las reglas de Firebase solo permiten esto al email del anfitrión).
+ */
+export async function createHostedRoom(
+  roomCode: string,
+  hostUid: string,
+  profile: PlayerCustomProfile
+): Promise<void> {
+  const now = Date.now();
+  const roomRef = ref(db, `rooms/${roomCode}`);
+  await set(
+    roomRef,
+    sanitizeForFirebase({
+      createdBy: hostUid,
+      createdAt: now,
+      match: INITIAL_MATCH_STATE,
+      players: {
+        [hostUid]: {
+          name: profile.name.trim() || 'Anfitrión',
+          color: profile.color,
+          avatarEmoji: profile.avatarEmoji,
+          joinedAt: now,
+          isCreator: true,
+        },
+      },
+    })
+  );
+}
+
+/**
+ * Verifica que la sala exista (fue creada por el anfitrión) antes de entrar como invitado.
+ */
+export async function verifyRoomExists(roomCode: string): Promise<boolean> {
+  const snap = await get(ref(db, `rooms/${roomCode}/createdBy`));
+  return snap.exists();
 }
 
 function toArray<T>(val: unknown): T[] {
@@ -90,7 +255,8 @@ export function hydrateMatchState(raw: unknown): MatchState {
   return {
     phase: r.phase ?? 'setup',
     settings: {
-      roundsPerPlayer: r.settings?.roundsPerPlayer ?? INITIAL_MATCH_STATE.settings.roundsPerPlayer,
+      roundsPerPlayer:
+        r.settings?.roundsPerPlayer ?? INITIAL_MATCH_STATE.settings.roundsPerPlayer,
       turnMode: r.settings?.turnMode ?? INITIAL_MATCH_STATE.settings.turnMode,
     },
     bots: toArray<BotParticipant>(r.bots),

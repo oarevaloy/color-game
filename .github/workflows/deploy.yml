@@ -1,4 +1,4 @@
-name: Deploy loyola to GitHub Pages
+name: Deploy loyola
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: 'pages'
+  group: 'deploy-loyola'
   cancel-in-progress: false
 
 jobs:
@@ -33,15 +33,57 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+      - name: Upload dist artifact for Firebase Hosting
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-bundle
+          path: dist
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload artifact
+      - name: Upload artifact for GitHub Pages
         uses: actions/upload-pages-artifact@v3
         with:
           path: './dist'
 
-  deploy:
+  deploy-firebase:
+    name: Deploy to Firebase Hosting
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download dist bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-bundle
+          path: dist
+
+      - name: Check Firebase service account secret
+        id: check-secret
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$SA" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "FIREBASE_SERVICE_ACCOUNT secret not configured yet; skipping Firebase Hosting deploy."
+          fi
+
+      - name: Deploy to Firebase Hosting (color-game-e66bf)
+        if: steps.check-secret.outputs.configured == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: live
+          projectId: color-game-e66bf
+
+  deploy-pages:
+    name: Deploy to GitHub Pages
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

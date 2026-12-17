@@ -1,0 +1,22 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$roomCode": {
+        ".read": "auth != null && $roomCode.matches(/^[A-Z0-9]{2,8}$/)",
+        ".write": "auth != null && auth.token.email == 'osarlo22@gmail.com' && auth.token.email_verified == true && $roomCode.matches(/^[A-Z0-9]{2,8}$/)",
+        "players": {
+          "$uid": {
+            ".write": "auth != null && (auth.uid == $uid || (auth.token.email == 'osarlo22@gmail.com' && auth.token.email_verified == true)) && root.child('rooms').child($roomCode).child('createdBy').exists()",
+            ".validate": "newData.val() == null || (newData.hasChildren(['name', 'color', 'avatarEmoji', 'joinedAt']) && newData.child('name').isString() && newData.child('name').val().length <= 24)"
+          }
+        },
+        "match": {
+          ".write": "auth != null && root.child('rooms').child($roomCode).child('createdBy').exists()",
+          ".validate": "newData.hasChildren(['phase', 'settings']) && newData.child('phase').isString()"
+        }
+      }
+    }
+  }
+}
