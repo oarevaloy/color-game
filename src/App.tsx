@@ -15,7 +15,6 @@ import {
   verifyRoomExists,
 } from './game/firebase';
 import {
-  clearLegacyPlayroomHash,
   generateRoomCode,
   loadSavedProfile,
   normalizeRoomCode,
@@ -94,7 +93,6 @@ export function App() {
       };
       setProfile(finalProfile);
       saveProfile(finalProfile);
-      clearLegacyPlayroomHash();
 
       const roomCode = generateRoomCode(4);
       await createHostedRoom(roomCode, hostUid, finalProfile);
@@ -163,7 +161,6 @@ export function App() {
       };
       setProfile(finalProfile);
       saveProfile(finalProfile);
-      clearLegacyPlayroomHash();
 
       const roomCode = generateRoomCode(4);
       await createHostedRoom(roomCode, user.uid, finalProfile);
@@ -211,7 +208,6 @@ export function App() {
       };
       setProfile(finalProfile);
       saveProfile(finalProfile);
-      clearLegacyPlayroomHash();
 
       setSession({
         mode: 'online',

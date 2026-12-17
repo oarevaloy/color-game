@@ -89,7 +89,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
         <div className="landing-body">
           <div className="landing-brand">
             <img
-              src="./logo.webp"
+              src="/logo.webp"
               alt="loyola"
               className="landing-logo"
               width={250}

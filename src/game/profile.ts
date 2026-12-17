@@ -105,7 +105,7 @@ export function normalizeRoomCode(raw: string): string {
 }
 
 /**
- * Lee el código de sala desde el enlace (#sala=XXXX, ?sala=XXXX o #r=RXXXX).
+ * Lee el código de sala desde el enlace (#sala=XXXX o ?sala=XXXX).
  */
 export function readInviteRoomCodeFromUrl(): string {
   if (typeof window === 'undefined') return '';
@@ -114,13 +114,6 @@ export function readInviteRoomCodeFromUrl(): string {
   const hashParams = new URLSearchParams(hash);
   const salaHash = hashParams.get('sala');
   if (salaHash) return normalizeRoomCode(salaHash);
-
-  const legacyR = hashParams.get('r');
-  if (legacyR) {
-    // El formato interno de Playroom antepone una "R" al código en #r=
-    const stripped = legacyR.startsWith('R') && legacyR.length > 4 ? legacyR.slice(1) : legacyR;
-    return normalizeRoomCode(stripped);
-  }
 
   const queryParams = new URLSearchParams(window.location.search);
   const salaQuery = queryParams.get('sala');
@@ -141,14 +134,5 @@ export function syncRoomCodeToUrl(roomCode: string | null): void {
   const targetHash = `#sala=${normalizeRoomCode(roomCode)}`;
   if (window.location.hash !== targetHash) {
     window.history.replaceState(null, '', `${window.location.pathname}${targetHash}`);
-  }
-}
-
-export function clearLegacyPlayroomHash(): void {
-  if (typeof window === 'undefined') return;
-  if (window.location.hash.includes('r=')) {
-    const code = readInviteRoomCodeFromUrl();
-    const next = code ? `${window.location.pathname}#sala=${code}` : window.location.pathname;
-    window.history.replaceState(null, '', next);
   }
 }
