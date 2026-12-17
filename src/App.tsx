@@ -83,6 +83,8 @@ export function App() {
 
   // Escuchar estado de sesión del anfitrión y completar redirección de Google en móvil si existía
   useEffect(() => {
+    if (!auth) return;
+    const authInstance = auth;
     let active = true;
 
     const finishCreateRoom = async (hostUid: string) => {
@@ -106,7 +108,7 @@ export function App() {
       }
     };
 
-    const unsubAuth = onAuthStateChanged(auth, (user) => {
+    const unsubAuth = onAuthStateChanged(authInstance, (user) => {
       if (!active) return;
       if (isAuthorizedHostUser(user)) {
         setHostEmail(user?.email ?? null);
@@ -118,7 +120,7 @@ export function App() {
     if (hasPendingCreateRoom()) {
       resolveHostRedirectResult()
         .then(async (redirectUser) => {
-          const user = redirectUser ?? auth.currentUser;
+          const user = redirectUser ?? authInstance.currentUser;
           markPendingCreateRoom(false);
           if (isAuthorizedHostUser(user) && user) {
             await finishCreateRoom(user.uid);

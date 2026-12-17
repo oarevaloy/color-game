@@ -150,7 +150,7 @@ export const ColorBoard: React.FC<ColorBoardProps> = ({
   const gridWidthPercent = zoomScale <= 1 ? '100%' : `${Math.round(zoomScale * 100)}%`;
 
   return (
-    <section className="board-frame" aria-label="Tablero loyola de 480 colores">
+    <section className="board-frame" aria-label="Caja de 480 crayolas Loyolas">
       <div className="board-toolbar">
         <div className="board-hover-readout">
           {readoutCell ? (
@@ -279,8 +279,8 @@ export const ColorBoard: React.FC<ColorBoardProps> = ({
                     type="button"
                     id={`cell-${cell.id}`}
                     className={classes.join(' ')}
-                    style={{ backgroundColor: cell.hex }}
-                    aria-label={`Color ${cell.id}${markerPlayer ? `, elegido por ${markerPlayer.name}` : ''}`}
+                    style={{ '--crayon-color': cell.hex } as React.CSSProperties}
+                    aria-label={`Crayola ${cell.id}${markerPlayer ? `, elegido por ${markerPlayer.name}` : ''}`}
                     onMouseEnter={() => setHoveredCell(cell)}
                     onMouseLeave={() => setHoveredCell(null)}
                     onClick={() => handleCellClick(cell)}
@@ -328,15 +328,15 @@ export const ColorBoard: React.FC<ColorBoardProps> = ({
             Exacto: 3 pts
           </span>
           <span className="legend-item">
-            <span className="legend-swatch" style={{ background: '#E5DFD3' }} />
+            <span className="legend-swatch" style={{ background: '#78716C' }} />
             Marco 3×3: 2 pts
           </span>
           <span className="legend-item">
-            <span className="legend-swatch" style={{ background: '#FFFFFF' }} />
+            <span className="legend-swatch" style={{ background: '#C7BFB1' }} />
             Borde: 1 pt
           </span>
         </div>
-        <span>Espectro 16 × 30 · Pellizca o haz zoom en móvil</span>
+        <span>Caja de 480 crayolas (16 × 30) · Pellizca o haz zoom en móvil</span>
       </div>
     </section>
   );

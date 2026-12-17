@@ -1,4 +1,4 @@
-name: Deploy loyola to Firebase Hosting
+name: Deploy Loyolas to Firebase Hosting
 
 on:
   push:

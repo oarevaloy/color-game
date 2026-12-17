@@ -60,8 +60,8 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
     if (!canNativeShare || !roomCode) return;
     try {
       await navigator.share({
-        title: 'loyola — Únete a mi sala',
-        text: `¡Juguemos loyola! Entra a la sala ${roomCode}:`,
+        title: 'Loyolas — Únete a mi sala',
+        text: `¡Juguemos Loyolas! Entra a la sala ${roomCode}:`,
         url: inviteUrl,
       });
     } catch {

@@ -118,10 +118,10 @@ export const GameShell: React.FC<GameShellProps> = ({ engine }) => {
         <div className="header-left">
           <img
             src="/logo.webp"
-            alt="loyola"
+            alt="Loyolas"
             className="header-logo"
           />
-          <h1 className="sr-only">loyola</h1>
+          <h1 className="sr-only">Loyolas</h1>
 
           {roomCode && (
             <button

@@ -80,7 +80,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
             <div
               key={cell.id}
               className="landing-ribbon-cell"
-              style={{ backgroundColor: cell.hex }}
+              style={{ '--crayon-color': cell.hex } as React.CSSProperties}
               title={`${cell.id} (${cell.hex})`}
             />
           ))}
@@ -90,12 +90,12 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
           <div className="landing-brand">
             <img
               src="/logo.webp"
-              alt="loyola"
+              alt="Loyolas"
               className="landing-logo"
               width={250}
-              height={168}
+              height={175}
             />
-            <h1 className="sr-only">loyola</h1>
+            <h1 className="sr-only">Loyolas</h1>
           </div>
 
           <p className="landing-subtitle">

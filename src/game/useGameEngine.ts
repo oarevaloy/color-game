@@ -427,6 +427,7 @@ export function useOnlineGameEngine(
   }, [roomCode]);
 
   useEffect(() => {
+    if (!db) return;
     const matchPathRef = ref(db, `rooms/${roomCode}/match`);
     const playersPathRef = ref(db, `rooms/${roomCode}/players`);
     const myPlayerRef = ref(db, `rooms/${roomCode}/players/${myId}`);
@@ -499,6 +500,7 @@ export function useOnlineGameEngine(
   const commitMatch = useCallback(
     (next: MatchState) => {
       setMatch(next);
+      if (!db) return;
       const matchPathRef = ref(db, `rooms/${roomCode}/match`);
       void set(matchPathRef, sanitizeForFirebase(next)).catch((err: Error) => {
         if (/permission/i.test(err.message || '')) {
@@ -520,6 +522,7 @@ export function useOnlineGameEngine(
       setLocalProfile(next);
       onProfilePersisted(next);
 
+      if (!db) return;
       const myPlayerRef = ref(db, `rooms/${roomCode}/players/${myId}`);
       const presence: PlayerPresenceRecord = {
         name: next.name.trim() || 'Jugador',

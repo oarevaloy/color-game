@@ -43,10 +43,19 @@ export const firebaseConfig = {
     import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-5TXJN6XW21',
 };
 
-const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey.trim());
 
-export const db: Database = getDatabase(app);
-export const auth: Auth = getAuth(app);
+const app = isFirebaseConfigured
+  ? getApps().length
+    ? getApp()
+    : initializeApp(firebaseConfig)
+  : null;
+
+export const db: Database | null = app ? getDatabase(app) : null;
+export const auth: Auth | null = app ? getAuth(app) : null;
+
+const MISSING_KEY_ERROR =
+  'Falta configurar VITE_FIREBASE_API_KEY para las salas en línea. Puedes jugar en modo Práctica sin conexión.';
 
 const PENDING_CREATE_KEY = 'loyola_pending_create_room_v1';
 
@@ -82,6 +91,10 @@ export function hasPendingCreateRoom(): boolean {
  * Si el navegador móvil bloquea ventanas emergentes, usa signInWithRedirect automáticamente.
  */
 export async function signInHostWithGoogle(): Promise<User | null> {
+  if (!auth) {
+    throw new Error(MISSING_KEY_ERROR);
+  }
+
   if (isAuthorizedHostUser(auth.currentUser)) {
     return auth.currentUser;
   }
@@ -129,6 +142,10 @@ export async function signInHostWithGoogle(): Promise<User | null> {
  * Completa un inicio de sesión con Google por redirección (Safari móvil) si existía.
  */
 export async function resolveHostRedirectResult(): Promise<User | null> {
+  if (!auth) {
+    markPendingCreateRoom(false);
+    return null;
+  }
   try {
     const result = await getRedirectResult(auth);
     if (!result?.user) return null;
@@ -150,6 +167,9 @@ export async function resolveHostRedirectResult(): Promise<User | null> {
  * Inicia sesión anónima silenciosa para amigos invitados (sin pantallas de login).
  */
 export async function signInGuestAnonymously(): Promise<User> {
+  if (!auth) {
+    throw new Error(MISSING_KEY_ERROR);
+  }
   if (auth.currentUser) {
     return auth.currentUser;
   }
@@ -168,6 +188,7 @@ export async function signInGuestAnonymously(): Promise<User> {
 }
 
 export async function signOutCurrentUser(): Promise<void> {
+  if (!auth) return;
   await signOut(auth);
 }
 
@@ -179,6 +200,9 @@ export async function createHostedRoom(
   hostUid: string,
   profile: PlayerCustomProfile
 ): Promise<void> {
+  if (!db) {
+    throw new Error(MISSING_KEY_ERROR);
+  }
   const now = Date.now();
   const roomRef = ref(db, `rooms/${roomCode}`);
   await set(
@@ -204,6 +228,9 @@ export async function createHostedRoom(
  * Verifica que la sala exista (fue creada por el anfitrión) antes de entrar como invitado.
  */
 export async function verifyRoomExists(roomCode: string): Promise<boolean> {
+  if (!db) {
+    throw new Error(MISSING_KEY_ERROR);
+  }
   const snap = await get(ref(db, `rooms/${roomCode}/createdBy`));
   return snap.exists();
 }
