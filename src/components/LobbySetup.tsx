@@ -7,6 +7,7 @@ import {
   Play,
   Share2,
   Trash2,
+  UserX,
   Users,
 } from 'lucide-react';
 import {
@@ -34,6 +35,7 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
     updateSettings,
     addBot,
     removeBot,
+    removePlayer,
     startGame,
   } = engine;
 
@@ -121,51 +123,70 @@ export const LobbySetup: React.FC<LobbySetupProps> = ({ engine }) => {
           )}
 
           <div className="setup-players-list">
-            {players.map((player) => (
-              <div key={player.id} className="setup-player-row">
-                <div className="player-identity">
-                  <div
-                    className="player-avatar"
-                    style={{ backgroundColor: player.color }}
-                  >
-                    {player.avatarEmoji ? (
-                      <span>{player.avatarEmoji}</span>
-                    ) : (
-                      player.name.slice(0, 2).toUpperCase()
-                    )}
+            {players.map((player) => {
+              const isAbsent = !player.isBot && !player.isOnline;
+              return (
+                <div
+                  key={player.id}
+                  className={`setup-player-row ${isAbsent ? 'is-offline' : ''}`}
+                >
+                  <div className="player-identity">
+                    <div
+                      className="player-avatar"
+                      style={{ backgroundColor: player.color }}
+                    >
+                      {player.avatarEmoji ? (
+                        <span>{player.avatarEmoji}</span>
+                      ) : (
+                        player.name.slice(0, 2).toUpperCase()
+                      )}
+                    </div>
+                    <div className="player-name-wrap">
+                      <span className="player-name">{player.name}</span>
+                      {player.isMe && <span className="tiny-tag you">Tú</span>}
+                      {player.isHost && <span className="tiny-tag host">Anfitrión</span>}
+                      {player.isBot && <span className="tiny-tag">Bot</span>}
+                      {isAbsent && <span className="tiny-tag offline">Ausente</span>}
+                    </div>
                   </div>
-                  <div className="player-name-wrap">
-                    <span className="player-name">{player.name}</span>
-                    {player.isMe && <span className="tiny-tag you">Tú</span>}
-                    {player.isHost && <span className="tiny-tag host">Anfitrión</span>}
-                    {player.isBot && <span className="tiny-tag">Bot</span>}
-                  </div>
+
+                  {player.isMe && (
+                    <button
+                      id="edit-profile-toggle"
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setEditingProfile((v) => !v)}
+                    >
+                      <Pencil size={13} />
+                      {editingProfile ? 'Listo' : 'Editar'}
+                    </button>
+                  )}
+
+                  {isHost && player.isBot && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      aria-label={`Quitar a ${player.name}`}
+                      onClick={() => removeBot(player.id)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+
+                  {isHost && mode === 'online' && !player.isBot && !player.isMe && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      title={`Quitar a ${player.name} de la sala`}
+                      aria-label={`Quitar a ${player.name} de la sala`}
+                      onClick={() => removePlayer(player.id)}
+                    >
+                      <UserX size={14} />
+                    </button>
+                  )}
                 </div>
-
-                {player.isMe && (
-                  <button
-                    id="edit-profile-toggle"
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => setEditingProfile((v) => !v)}
-                  >
-                    <Pencil size={13} />
-                    {editingProfile ? 'Listo' : 'Editar'}
-                  </button>
-                )}
-
-                {isHost && player.isBot && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    aria-label={`Quitar a ${player.name}`}
-                    onClick={() => removeBot(player.id)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {editingProfile && me && (

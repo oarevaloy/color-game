@@ -198,7 +198,8 @@ export async function signOutCurrentUser(): Promise<void> {
 export async function createHostedRoom(
   roomCode: string,
   hostUid: string,
-  profile: PlayerCustomProfile
+  profile: PlayerCustomProfile,
+  joinedAt = Date.now()
 ): Promise<void> {
   if (!db) {
     throw new Error(MISSING_KEY_ERROR);
@@ -216,8 +217,10 @@ export async function createHostedRoom(
           name: profile.name.trim() || 'Anfitrión',
           color: profile.color,
           avatarEmoji: profile.avatarEmoji,
-          joinedAt: now,
+          joinedAt,
           isCreator: true,
+          online: true,
+          lastSeen: now,
         },
       },
     })

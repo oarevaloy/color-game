@@ -3,9 +3,11 @@ import {
   Check,
   Copy,
   HelpCircle,
+  LogOut,
   Users,
   Volume2,
   VolumeX,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { buildInviteUrl } from '../game/profile';
@@ -26,6 +28,7 @@ export const GameShell: React.FC<GameShellProps> = ({ engine }) => {
   const {
     mode,
     roomCode,
+    connectionNote,
     match,
     players,
     me,
@@ -33,6 +36,7 @@ export const GameShell: React.FC<GameShellProps> = ({ engine }) => {
     isMyTurnToGuess,
     activeGuesserId,
     submitGuess,
+    leaveRoom,
   } = engine;
 
   const phaseKey = `${match.phase}-${match.turnIndex}`;
@@ -56,6 +60,8 @@ export const GameShell: React.FC<GameShellProps> = ({ engine }) => {
   );
 
   const [showRules, setShowRules] = useState(false);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [showPlayersDrawer, setShowPlayersDrawer] = useState(false);
   const [muted, setMuted] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -64,6 +70,24 @@ export const GameShell: React.FC<GameShellProps> = ({ engine }) => {
     const next = !muted;
     setMuted(next);
     soundFx.enabled = !next;
+  };
+
+  const handleRequestLeave = () => {
+    if (mode === 'practice') {
+      void leaveRoom();
+      return;
+    }
+    setShowLeaveConfirm(true);
+  };
+
+  const handleConfirmLeave = async () => {
+    setLeaving(true);
+    try {
+      await leaveRoom();
+    } finally {
+      setLeaving(false);
+      setShowLeaveConfirm(false);
+    }
   };
 
   const handleCopyRoomLink = async () => {
@@ -189,6 +213,17 @@ export const GameShell: React.FC<GameShellProps> = ({ engine }) => {
           >
             <HelpCircle size={17} />
           </button>
+
+          <button
+            id="leave-room-btn"
+            type="button"
+            className="icon-btn"
+            aria-label="Salir de la sala"
+            title="Salir de la sala"
+            onClick={handleRequestLeave}
+          >
+            <LogOut size={16} />
+          </button>
         </div>
       </header>
 
@@ -197,6 +232,13 @@ export const GameShell: React.FC<GameShellProps> = ({ engine }) => {
       ) : (
         <main className="play-workspace">
           <div className="board-column">
+            {mode === 'online' && connectionNote && (
+              <div className="connection-banner" role="status">
+                <WifiOff size={15} />
+                <span>{connectionNote} Tu lugar y tus puntos siguen guardados.</span>
+              </div>
+            )}
+
             {/* Banner móvil compacto sobre el tablero */}
             <div className="mobile-cue-banner">
               <div className="mobile-cue-text">
@@ -240,6 +282,54 @@ export const GameShell: React.FC<GameShellProps> = ({ engine }) => {
       )}
 
       {showRules && <RulesModal onClose={() => setShowRules(false)} />}
+
+      {showLeaveConfirm && (
+        <div
+          className="modal-backdrop"
+          onClick={() => !leaving && setShowLeaveConfirm(false)}
+        >
+          <div
+            className="modal-sheet"
+            style={{ maxWidth: 400 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h2>¿Salir de la sala {roomCode}?</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Cancelar"
+                onClick={() => !leaving && setShowLeaveConfirm(false)}
+              >
+                <X size={17} />
+              </button>
+            </div>
+            <p className="studio-card-sub" style={{ marginBottom: 18 }}>
+              Si solo vas a cambiar de pestaña o bloquear tu celular, no hace falta salir: tu lugar y tus puntos se mantienen guardados automáticamente.
+            </p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={leaving}
+                onClick={() => setShowLeaveConfirm(false)}
+              >
+                Seguir en la sala
+              </button>
+              <button
+                id="confirm-leave-btn"
+                type="button"
+                className="btn btn-primary"
+                disabled={leaving}
+                onClick={handleConfirmLeave}
+              >
+                <LogOut size={15} />
+                {leaving ? 'Saliendo…' : 'Sí, salir'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {match.phase === 'gameover' && <GameOverModal engine={engine} />}
 

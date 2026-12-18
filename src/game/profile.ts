@@ -136,3 +136,62 @@ export function syncRoomCodeToUrl(roomCode: string | null): void {
     window.history.replaceState(null, '', `${window.location.pathname}${targetHash}`);
   }
 }
+
+export function clearRoomCodeFromUrl(): void {
+  if (typeof window === 'undefined') return;
+  if (window.location.hash || window.location.search.includes('sala=')) {
+    window.history.replaceState(null, '', window.location.pathname);
+  }
+}
+
+export interface ActiveRoomSession {
+  roomCode: string;
+  isCreator: boolean;
+  joinedAt: number;
+  savedAt: number;
+}
+
+const ACTIVE_ROOM_STORAGE_KEY = 'loyolas_active_room_v1';
+const ACTIVE_ROOM_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas
+
+export function saveActiveRoomSession(session: ActiveRoomSession): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(ACTIVE_ROOM_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // ignorar si el navegador bloquea localStorage
+  }
+}
+
+export function loadActiveRoomSession(): ActiveRoomSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_ROOM_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ActiveRoomSession>;
+    const roomCode =
+      typeof parsed.roomCode === 'string' ? normalizeRoomCode(parsed.roomCode) : '';
+    const savedAt = typeof parsed.savedAt === 'number' ? parsed.savedAt : 0;
+    if (!roomCode || Date.now() - savedAt > ACTIVE_ROOM_TTL_MS) {
+      window.localStorage.removeItem(ACTIVE_ROOM_STORAGE_KEY);
+      return null;
+    }
+    return {
+      roomCode,
+      isCreator: Boolean(parsed.isCreator),
+      joinedAt: typeof parsed.joinedAt === 'number' ? parsed.joinedAt : Date.now(),
+      savedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearActiveRoomSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(ACTIVE_ROOM_STORAGE_KEY);
+  } catch {
+    // ignorar
+  }
+}

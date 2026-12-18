@@ -86,6 +86,7 @@ export interface UnifiedPlayer {
   isBot: boolean;
   isMe: boolean;
   isHost: boolean;
+  isOnline: boolean;
 }
 
 export const INITIAL_MATCH_STATE: MatchState = {

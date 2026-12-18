@@ -236,6 +236,87 @@ export function advanceToNextTurn(
   };
 }
 
+export function skipActivePlayerTurn(
+  current: MatchState,
+  targetPlayerId: string,
+  activeParticipantIds: string[]
+): MatchState {
+  if (current.phase === 'cue1' && current.cueGiverId === targetPlayerId) {
+    return advanceToNextTurn(current, activeParticipantIds);
+  }
+
+  if (current.phase === 'cue2' && current.cueGiverId === targetPlayerId) {
+    return finalizeTurn(current);
+  }
+
+  if (current.phase === 'guess1' || current.phase === 'guess2') {
+    const round: 1 | 2 = current.phase === 'guess1' ? 1 : 2;
+    const removedIdx = current.guessQueue.indexOf(targetPlayerId);
+    if (removedIdx === -1) return current;
+
+    const nextQueue = current.guessQueue.filter((id) => id !== targetPlayerId);
+    const placedThisRound = new Set(
+      current.markers.filter((m) => m.round === round).map((m) => m.playerId)
+    );
+    const activeSet = new Set(activeParticipantIds);
+
+    const eligibleRemaining = nextQueue.filter((id) => activeSet.has(id));
+    if (
+      eligibleRemaining.length === 0 ||
+      eligibleRemaining.every((id) => placedThisRound.has(id))
+    ) {
+      if (round === 1) {
+        return {
+          ...current,
+          guessQueue: nextQueue,
+          activeGuesserIndex: 0,
+          phase: 'cue2',
+        };
+      }
+      return finalizeTurn({
+        ...current,
+        guessQueue: nextQueue,
+        activeGuesserIndex: 0,
+      });
+    }
+
+    let nextIndex = current.activeGuesserIndex;
+    if (removedIdx < nextIndex) {
+      nextIndex = Math.max(0, nextIndex - 1);
+    }
+    while (
+      nextIndex < nextQueue.length &&
+      (placedThisRound.has(nextQueue[nextIndex]) || !activeSet.has(nextQueue[nextIndex]))
+    ) {
+      nextIndex += 1;
+    }
+
+    if (nextIndex >= nextQueue.length) {
+      if (round === 1) {
+        return {
+          ...current,
+          guessQueue: nextQueue,
+          activeGuesserIndex: 0,
+          phase: 'cue2',
+        };
+      }
+      return finalizeTurn({
+        ...current,
+        guessQueue: nextQueue,
+        activeGuesserIndex: 0,
+      });
+    }
+
+    return {
+      ...current,
+      guessQueue: nextQueue,
+      activeGuesserIndex: nextIndex,
+    };
+  }
+
+  return current;
+}
+
 export function updateMatchSettings(
   current: MatchState,
   patch: Partial<GameSettings>

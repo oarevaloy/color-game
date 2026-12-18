@@ -15,10 +15,14 @@ import {
   verifyRoomExists,
 } from './game/firebase';
 import {
+  clearActiveRoomSession,
+  clearRoomCodeFromUrl,
   generateRoomCode,
+  loadActiveRoomSession,
   loadSavedProfile,
   normalizeRoomCode,
   readInviteRoomCodeFromUrl,
+  saveActiveRoomSession,
   saveProfile,
   type PlayerCustomProfile,
 } from './game/profile';
@@ -29,22 +33,40 @@ import {
 
 type SessionState =
   | { mode: 'landing' }
-  | { mode: 'online'; roomCode: string; myUid: string; isCreator: boolean }
+  | {
+      mode: 'online';
+      roomCode: string;
+      myUid: string;
+      isCreator: boolean;
+      joinedAt: number;
+    }
   | { mode: 'practice' };
 
 const OnlineSession: React.FC<{
   roomCode: string;
   myUid: string;
   isCreator: boolean;
+  joinedAt: number;
   initialProfile: PlayerCustomProfile;
   onProfilePersisted: (next: PlayerCustomProfile) => void;
-}> = ({ roomCode, myUid, isCreator, initialProfile, onProfilePersisted }) => {
+  onLeaveSession: () => void;
+}> = ({
+  roomCode,
+  myUid,
+  isCreator,
+  joinedAt,
+  initialProfile,
+  onProfilePersisted,
+  onLeaveSession,
+}) => {
   const engine = useOnlineGameEngine(
     roomCode,
     myUid,
     isCreator,
+    joinedAt,
     initialProfile,
-    onProfilePersisted
+    onProfilePersisted,
+    onLeaveSession
   );
   return <GameShell engine={engine} />;
 };
@@ -52,8 +74,13 @@ const OnlineSession: React.FC<{
 const PracticeSession: React.FC<{
   initialProfile: PlayerCustomProfile;
   onProfilePersisted: (next: PlayerCustomProfile) => void;
-}> = ({ initialProfile, onProfilePersisted }) => {
-  const engine = usePracticeGameEngine(initialProfile, onProfilePersisted);
+  onLeaveSession: () => void;
+}> = ({ initialProfile, onProfilePersisted, onLeaveSession }) => {
+  const engine = usePracticeGameEngine(
+    initialProfile,
+    onProfilePersisted,
+    onLeaveSession
+  );
   return <GameShell engine={engine} />;
 };
 
@@ -69,9 +96,20 @@ export function App() {
   const [connectingAction, setConnectingAction] = useState<
     'create' | 'join' | null
   >(() => (hasPendingCreateRoom() ? 'create' : null));
+  const [rejoiningRoom, setRejoiningRoom] = useState<string | null>(() => {
+    if (!auth || hasPendingCreateRoom()) return null;
+    const saved = loadActiveRoomSession();
+    const urlCode = readInviteRoomCodeFromUrl();
+    if (saved && (!urlCode || urlCode === saved.roomCode)) {
+      return saved.roomCode;
+    }
+    return null;
+  });
   const [connectError, setConnectError] = useState<string | null>(null);
 
   const profileRef = useRef(profile);
+  const autoRejoinCheckedRef = useRef(false);
+
   useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
@@ -81,7 +119,16 @@ export function App() {
     saveProfile(next);
   }, []);
 
-  // Escuchar estado de sesión del anfitrión y completar redirección de Google en móvil si existía
+  const handleLeaveSession = useCallback(() => {
+    clearActiveRoomSession();
+    clearRoomCodeFromUrl();
+    setInvitedRoomCode('');
+    setRejoiningRoom(null);
+    setSession({ mode: 'landing' });
+  }, []);
+
+  // Escuchar estado de sesión del anfitrión, completar redirección de Google en móvil
+  // y reingresar automáticamente a la sala activa si el navegador recargó la pestaña en segundo plano.
   useEffect(() => {
     if (!auth) return;
     const authInstance = auth;
@@ -97,13 +144,21 @@ export function App() {
       saveProfile(finalProfile);
 
       const roomCode = generateRoomCode(4);
-      await createHostedRoom(roomCode, hostUid, finalProfile);
+      const joinedAt = Date.now();
+      await createHostedRoom(roomCode, hostUid, finalProfile, joinedAt);
+      saveActiveRoomSession({
+        roomCode,
+        isCreator: true,
+        joinedAt,
+        savedAt: Date.now(),
+      });
       if (active) {
         setSession({
           mode: 'online',
           roomCode,
           myUid: hostUid,
           isCreator: true,
+          joinedAt,
         });
       }
     };
@@ -114,6 +169,45 @@ export function App() {
         setHostEmail(user?.email ?? null);
       } else {
         setHostEmail(null);
+      }
+
+      if (!autoRejoinCheckedRef.current && !hasPendingCreateRoom()) {
+        autoRejoinCheckedRef.current = true;
+        const saved = loadActiveRoomSession();
+        const urlCode = readInviteRoomCodeFromUrl();
+
+        if (saved && (!urlCode || urlCode === saved.roomCode) && user) {
+          verifyRoomExists(saved.roomCode)
+            .then((exists) => {
+              if (!active) return;
+              if (exists) {
+                const stillCreator = saved.isCreator && isAuthorizedHostUser(user);
+                saveActiveRoomSession({
+                  ...saved,
+                  isCreator: stillCreator,
+                  savedAt: Date.now(),
+                });
+                setSession({
+                  mode: 'online',
+                  roomCode: saved.roomCode,
+                  myUid: user.uid,
+                  isCreator: stillCreator,
+                  joinedAt: saved.joinedAt,
+                });
+              } else {
+                clearActiveRoomSession();
+                clearRoomCodeFromUrl();
+              }
+            })
+            .catch(() => {
+              // si hay fallo temporal de red, dejar en landing para reintento manual
+            })
+            .finally(() => {
+              if (active) setRejoiningRoom(null);
+            });
+        } else {
+          setRejoiningRoom(null);
+        }
       }
     });
 
@@ -165,13 +259,21 @@ export function App() {
       saveProfile(finalProfile);
 
       const roomCode = generateRoomCode(4);
-      await createHostedRoom(roomCode, user.uid, finalProfile);
+      const joinedAt = Date.now();
+      await createHostedRoom(roomCode, user.uid, finalProfile, joinedAt);
+      saveActiveRoomSession({
+        roomCode,
+        isCreator: true,
+        joinedAt,
+        savedAt: Date.now(),
+      });
 
       setSession({
         mode: 'online',
         roomCode,
         myUid: user.uid,
         isCreator: true,
+        joinedAt,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -211,11 +313,28 @@ export function App() {
       setProfile(finalProfile);
       saveProfile(finalProfile);
 
+      const prevSaved = loadActiveRoomSession();
+      const joinedAt =
+        prevSaved && prevSaved.roomCode === cleanCode
+          ? prevSaved.joinedAt
+          : Date.now();
+      const isCreator =
+        Boolean(prevSaved && prevSaved.roomCode === cleanCode && prevSaved.isCreator) &&
+        isAuthorizedHostUser(user);
+
+      saveActiveRoomSession({
+        roomCode: cleanCode,
+        isCreator,
+        joinedAt,
+        savedAt: Date.now(),
+      });
+
       setSession({
         mode: 'online',
         roomCode: cleanCode,
         myUid: user.uid,
-        isCreator: false,
+        isCreator,
+        joinedAt,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -242,8 +361,10 @@ export function App() {
         roomCode={session.roomCode}
         myUid={session.myUid}
         isCreator={session.isCreator}
+        joinedAt={session.joinedAt}
         initialProfile={profile}
         onProfilePersisted={handleChangeProfile}
+        onLeaveSession={handleLeaveSession}
       />
     );
   }
@@ -253,7 +374,31 @@ export function App() {
       <PracticeSession
         initialProfile={profile}
         onProfilePersisted={handleChangeProfile}
+        onLeaveSession={handleLeaveSession}
       />
+    );
+  }
+
+  if (rejoiningRoom) {
+    return (
+      <div className="landing-page">
+        <div className="landing-card" style={{ maxWidth: 420, textAlign: 'center' }}>
+          <div className="landing-body">
+            <img src="/logo.webp" alt="Loyolas" className="landing-logo" />
+            <p className="landing-subtitle" style={{ marginTop: 12 }}>
+              Reconectando con la sala <strong className="mono">{rejoiningRoom}</strong>…
+            </p>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ marginTop: 14 }}
+              onClick={handleLeaveSession}
+            >
+              Cancelar y volver al inicio
+            </button>
+          </div>
+        </div>
+      </div>
     );
   }
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Crown } from 'lucide-react';
+import { Check, Crown, SkipForward, UserX } from 'lucide-react';
 import type { GameEngine } from '../game/useGameEngine';
 
 interface ScoreboardProps {
@@ -7,7 +7,15 @@ interface ScoreboardProps {
 }
 
 export const Scoreboard: React.FC<ScoreboardProps> = ({ engine }) => {
-  const { match, players, activeGuesserId } = engine;
+  const {
+    mode,
+    match,
+    players,
+    isHost,
+    activeGuesserId,
+    skipPlayerTurn,
+    removePlayer,
+  } = engine;
 
   const sortedPlayers = [...players].sort((a, b) => {
     const scoreDiff = (match.scores[b.id] || 0) - (match.scores[a.id] || 0);
@@ -40,6 +48,16 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({ engine }) => {
               (m) => m.playerId === player.id && m.round === currentRound
             );
 
+          const isWaitingSimultaneous =
+            currentRound !== null &&
+            match.settings.turnMode === 'simultaneous' &&
+            match.guessQueue.includes(player.id) &&
+            !hasPlacedThisRound;
+
+          const isAbsent = !player.isBot && !player.isOnline;
+          const canHostManage = isHost && mode === 'online' && !player.isBot && !player.isMe;
+          const canHostSkip = canHostManage && isAbsent && (isActiveTurn || isWaitingSimultaneous);
+
           const score = match.scores[player.id] || 0;
 
           return (
@@ -47,7 +65,7 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({ engine }) => {
               key={player.id}
               className={`score-row ${isActiveTurn ? 'active-turn' : ''} ${
                 player.isMe ? 'is-me' : ''
-              }`}
+              } ${isAbsent ? 'is-offline' : ''}`}
             >
               <div className="player-identity">
                 <div
@@ -68,10 +86,34 @@ export const Scoreboard: React.FC<ScoreboardProps> = ({ engine }) => {
                   {player.isMe && <span className="tiny-tag you">Tú</span>}
                   {isCueGiver && <span className="tiny-tag giver">Pistas</span>}
                   {player.isBot && <span className="tiny-tag">Bot</span>}
+                  {isAbsent && <span className="tiny-tag offline">Ausente</span>}
                 </div>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {canHostSkip && (
+                  <button
+                    type="button"
+                    className="host-mini-btn"
+                    title={`Saltar turno de ${player.name}`}
+                    aria-label={`Saltar turno de ${player.name}`}
+                    onClick={() => skipPlayerTurn(player.id)}
+                  >
+                    <SkipForward size={12} />
+                    <span>Saltar</span>
+                  </button>
+                )}
+                {canHostManage && isAbsent && (
+                  <button
+                    type="button"
+                    className="host-mini-btn danger"
+                    title={`Quitar a ${player.name} de la sala`}
+                    aria-label={`Quitar a ${player.name} de la sala`}
+                    onClick={() => removePlayer(player.id)}
+                  >
+                    <UserX size={12} />
+                  </button>
+                )}
                 {hasPlacedThisRound && (
                   <span
                     title="Ficha colocada"

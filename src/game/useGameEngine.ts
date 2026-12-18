@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  goOnline,
   onDisconnect,
   onValue,
   ref,
   remove,
+  serverTimestamp,
   set,
+  update,
 } from 'firebase/database';
 import {
   db,
@@ -27,6 +30,7 @@ import {
   createStartedMatch,
   finalizeTurn,
   resetMatchToSetup,
+  skipActivePlayerTurn,
   updateMatchSettings,
 } from './transitions';
 import {
@@ -53,6 +57,9 @@ export interface GameEngine {
   updateSettings: (patch: Partial<GameSettings>) => void;
   addBot: () => void;
   removeBot: (botId: string) => void;
+  removePlayer: (playerId: string) => void;
+  skipPlayerTurn: (playerId: string) => void;
+  leaveRoom: () => Promise<void>;
   startGame: () => void;
   submitCue1: (targetCellId: string, cue1: string) => void;
   submitGuess: (cellId: string) => void;
@@ -65,6 +72,8 @@ export interface GameEngine {
 interface PlayerPresenceRecord extends PlayerCustomProfile {
   joinedAt: number;
   isCreator: boolean;
+  online?: boolean;
+  lastSeen?: number;
 }
 
 function useSharedEngineController(params: {
@@ -77,6 +86,8 @@ function useSharedEngineController(params: {
   myId: string;
   isHost: boolean;
   updateMyProfile: (patch: Partial<PlayerCustomProfile>) => void;
+  onRemoveHumanPlayer?: (playerId: string) => void;
+  onLeaveRoom: () => Promise<void>;
 }): GameEngine {
   const {
     mode,
@@ -88,6 +99,8 @@ function useSharedEngineController(params: {
     myId,
     isHost,
     updateMyProfile,
+    onRemoveHumanPlayer,
+    onLeaveRoom,
   } = params;
 
   const matchRef = useRef(match);
@@ -368,6 +381,37 @@ function useSharedEngineController(params: {
     }
   }, [isHost, match, players, commitMatch]);
 
+  const skipPlayerTurn = useCallback(
+    (playerId: string) => {
+      if (!isHost) return;
+      const cur = matchRef.current;
+      const activeIds = playersRef.current.map((p) => p.id);
+      const next = skipActivePlayerTurn(cur, playerId, activeIds);
+      if (next !== cur) {
+        commitMatch(next);
+      }
+    },
+    [isHost, commitMatch]
+  );
+
+  const removePlayer = useCallback(
+    (playerId: string) => {
+      if (!isHost || playerId === myId) return;
+      onRemoveHumanPlayer?.(playerId);
+      const cur = matchRef.current;
+      if (cur.phase !== 'setup' && cur.phase !== 'reveal' && cur.phase !== 'gameover') {
+        const remainingIds = playersRef.current
+          .filter((p) => p.id !== playerId)
+          .map((p) => p.id);
+        const next = skipActivePlayerTurn(cur, playerId, remainingIds);
+        if (next !== cur) {
+          commitMatch(next);
+        }
+      }
+    },
+    [isHost, myId, onRemoveHumanPlayer, commitMatch]
+  );
+
   return {
     mode,
     roomCode,
@@ -384,6 +428,9 @@ function useSharedEngineController(params: {
     updateSettings,
     addBot,
     removeBot,
+    removePlayer,
+    skipPlayerTurn,
+    leaveRoom: onLeaveRoom,
     startGame,
     submitCue1,
     submitGuess,
@@ -396,20 +443,24 @@ function useSharedEngineController(params: {
 
 /**
  * Motor multijugador en tiempo real respaldado por Firebase Realtime Database.
- * Funciona en 100% de redes móviles/Wi-Fi, sobrevive bloqueos de pantalla y no requiere WebRTC.
+ * Usa presencia suave (online: false al pausar pestaña) y reconexión rápida al volver al foco
+ * para no sacar a los jugadores si cambian de pestaña o bloquean el celular.
  */
 export function useOnlineGameEngine(
   roomCode: string,
   myId: string,
   isCreator: boolean,
+  initialJoinedAt: number,
   initialProfile: PlayerCustomProfile,
-  onProfilePersisted: (next: PlayerCustomProfile) => void
+  onProfilePersisted: (next: PlayerCustomProfile) => void,
+  onLeaveSession: () => void
 ): GameEngine {
-  const [joinedAt] = useState<number>(() => Date.now());
+  const [joinedAt] = useState<number>(() => initialJoinedAt);
   const [match, setMatch] = useState<MatchState>(INITIAL_MATCH_STATE);
   const [remotePlayers, setRemotePlayers] = useState<
     Record<string, PlayerPresenceRecord>
   >({});
+  const [isLocallyConnected, setIsLocallyConnected] = useState(true);
   const [connectionNote, setConnectionNote] = useState<string | null>(
     'Conectando con la sala…'
   );
@@ -417,6 +468,7 @@ export function useOnlineGameEngine(
   const [localProfile, setLocalProfile] =
     useState<PlayerCustomProfile>(initialProfile);
   const localProfileRef = useRef(localProfile);
+  const leavingRef = useRef(false);
 
   useEffect(() => {
     localProfileRef.current = localProfile;
@@ -428,10 +480,13 @@ export function useOnlineGameEngine(
 
   useEffect(() => {
     if (!db) return;
-    const matchPathRef = ref(db, `rooms/${roomCode}/match`);
-    const playersPathRef = ref(db, `rooms/${roomCode}/players`);
-    const myPlayerRef = ref(db, `rooms/${roomCode}/players/${myId}`);
-    const connectedRef = ref(db, '.info/connected');
+    const dbInstance = db;
+    leavingRef.current = false;
+
+    const matchPathRef = ref(dbInstance, `rooms/${roomCode}/match`);
+    const playersPathRef = ref(dbInstance, `rooms/${roomCode}/players`);
+    const myPlayerRef = ref(dbInstance, `rooms/${roomCode}/players/${myId}`);
+    const connectedRef = ref(dbInstance, '.info/connected');
 
     const handleDbError = (err: Error) => {
       const msg = err.message || '';
@@ -444,29 +499,44 @@ export function useOnlineGameEngine(
       }
     };
 
-    // Presencia automática: registra al jugador al conectar y lo elimina al desconectarse
-    const unsubConnected = onValue(connectedRef, (snap) => {
-      const isConnected = Boolean(snap.val());
-      if (!isConnected) {
-        setConnectionNote('Reconectando con la sala…');
-        return;
-      }
-
+    const writeOnlinePresence = () => {
+      if (leavingRef.current) return;
       const presence: PlayerPresenceRecord = {
         name: localProfileRef.current.name.trim() || 'Jugador',
         color: localProfileRef.current.color,
         avatarEmoji: localProfileRef.current.avatarEmoji,
         joinedAt,
         isCreator,
+        online: true,
+        lastSeen: Date.now(),
       };
 
-      onDisconnect(myPlayerRef)
-        .remove()
-        .then(() => set(myPlayerRef, presence))
+      // Presencia suave: escribe el registro completo primero y al desconectar marca online: false
+      // en lugar de eliminar al jugador, preservando su asiento, puntos y turno si cambia de pestaña.
+      set(myPlayerRef, presence)
+        .then(() =>
+          onDisconnect(myPlayerRef).update({
+            online: false,
+            lastSeen: serverTimestamp(),
+          })
+        )
         .then(() => {
-          setConnectionNote(null);
+          if (!leavingRef.current) {
+            setIsLocallyConnected(true);
+            setConnectionNote(null);
+          }
         })
         .catch(handleDbError);
+    };
+
+    const unsubConnected = onValue(connectedRef, (snap) => {
+      const isConnected = Boolean(snap.val());
+      if (!isConnected) {
+        setIsLocallyConnected(false);
+        setConnectionNote('Reconectando con la sala…');
+        return;
+      }
+      writeOnlinePresence();
     });
 
     const unsubMatch = onValue(
@@ -489,11 +559,27 @@ export function useOnlineGameEngine(
       handleDbError
     );
 
+    // Reconexión inmediata al volver a la pestaña o desbloquear la pantalla en móvil
+    const handleResumeConnection = () => {
+      if (leavingRef.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      goOnline(dbInstance);
+      writeOnlinePresence();
+    };
+
+    document.addEventListener('visibilitychange', handleResumeConnection);
+    window.addEventListener('pageshow', handleResumeConnection);
+    window.addEventListener('online', handleResumeConnection);
+
     return () => {
+      document.removeEventListener('visibilitychange', handleResumeConnection);
+      window.removeEventListener('pageshow', handleResumeConnection);
+      window.removeEventListener('online', handleResumeConnection);
       unsubConnected();
       unsubMatch();
       unsubPlayers();
-      void remove(myPlayerRef).catch(() => {});
     };
   }, [roomCode, myId, joinedAt, isCreator]);
 
@@ -524,17 +610,45 @@ export function useOnlineGameEngine(
 
       if (!db) return;
       const myPlayerRef = ref(db, `rooms/${roomCode}/players/${myId}`);
-      const presence: PlayerPresenceRecord = {
+      void update(myPlayerRef, {
         name: next.name.trim() || 'Jugador',
         color: next.color,
         avatarEmoji: next.avatarEmoji,
         joinedAt,
         isCreator,
-      };
-      void set(myPlayerRef, presence).catch(() => {});
+        online: true,
+        lastSeen: serverTimestamp(),
+      }).catch(() => {});
     },
     [roomCode, myId, joinedAt, isCreator, onProfilePersisted]
   );
+
+  const handleRemoveHumanPlayer = useCallback(
+    (playerId: string) => {
+      if (!db || playerId === myId) return;
+      const targetRef = ref(db, `rooms/${roomCode}/players/${playerId}`);
+      void remove(targetRef).catch(() => {});
+    },
+    [roomCode, myId]
+  );
+
+  const handleLeaveRoom = useCallback(async () => {
+    leavingRef.current = true;
+    if (db) {
+      const myPlayerRef = ref(db, `rooms/${roomCode}/players/${myId}`);
+      try {
+        await onDisconnect(myPlayerRef).cancel();
+      } catch {
+        // ignorar
+      }
+      try {
+        await remove(myPlayerRef);
+      } catch {
+        // ignorar
+      }
+    }
+    onLeaveSession();
+  }, [roomCode, myId, onLeaveSession]);
 
   // Orden determinista: creador primero, luego por hora de llegada y userId.
   // El índice 0 siempre es el Anfitrión (si sale, el siguiente hereda automáticamente).
@@ -562,6 +676,7 @@ export function useOnlineGameEngine(
           ? synced?.joinedAt ?? joinedAt
           : synced?.joinedAt ?? Number.MAX_SAFE_INTEGER,
         isCreator: isMe ? isCreator : Boolean(synced?.isCreator),
+        isOnline: isMe ? isLocallyConnected : synced?.online !== false,
         isMe,
       };
     });
@@ -582,6 +697,7 @@ export function useOnlineGameEngine(
       isBot: false,
       isMe: h.isMe,
       isHost: h.id === hostId,
+      isOnline: h.isOnline,
     }));
 
     const botPlayers: UnifiedPlayer[] = (match.bots ?? []).map((b) => ({
@@ -592,13 +708,22 @@ export function useOnlineGameEngine(
       isBot: true,
       isMe: false,
       isHost: false,
+      isOnline: true,
     }));
 
     return {
       players: [...humanPlayers, ...botPlayers],
       isHost: hostId === myId,
     };
-  }, [remotePlayers, myId, localProfile, isCreator, match.bots, joinedAt]);
+  }, [
+    remotePlayers,
+    myId,
+    localProfile,
+    isCreator,
+    match.bots,
+    joinedAt,
+    isLocallyConnected,
+  ]);
 
   return useSharedEngineController({
     mode: 'online',
@@ -610,6 +735,8 @@ export function useOnlineGameEngine(
     myId,
     isHost,
     updateMyProfile,
+    onRemoveHumanPlayer: handleRemoveHumanPlayer,
+    onLeaveRoom: handleLeaveRoom,
   });
 }
 
@@ -618,7 +745,8 @@ export function useOnlineGameEngine(
  */
 export function usePracticeGameEngine(
   initialProfile: PlayerCustomProfile,
-  onProfilePersisted: (next: PlayerCustomProfile) => void
+  onProfilePersisted: (next: PlayerCustomProfile) => void,
+  onLeaveSession: () => void
 ): GameEngine {
   const [match, setMatch] = useState<MatchState>(() => ({
     ...INITIAL_MATCH_STATE,
@@ -649,6 +777,10 @@ export function usePracticeGameEngine(
     [onProfilePersisted]
   );
 
+  const handleLeaveRoom = useCallback(async () => {
+    onLeaveSession();
+  }, [onLeaveSession]);
+
   const myId = 'local-player';
 
   const players: UnifiedPlayer[] = useMemo(() => {
@@ -660,6 +792,7 @@ export function usePracticeGameEngine(
       isBot: false,
       isMe: true,
       isHost: true,
+      isOnline: true,
     };
     const botPlayers: UnifiedPlayer[] = match.bots.map((b) => ({
       id: b.id,
@@ -669,6 +802,7 @@ export function usePracticeGameEngine(
       isBot: true,
       isMe: false,
       isHost: false,
+      isOnline: true,
     }));
     return [human, ...botPlayers];
   }, [localProfile, match.bots]);
@@ -683,5 +817,6 @@ export function usePracticeGameEngine(
     myId,
     isHost: true,
     updateMyProfile,
+    onLeaveRoom: handleLeaveRoom,
   });
 }

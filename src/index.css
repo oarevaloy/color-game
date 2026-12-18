@@ -1615,6 +1615,60 @@ button:disabled {
   background: var(--bg-canvas);
 }
 
+.score-row.is-offline .player-avatar,
+.setup-player-row.is-offline .player-avatar {
+  opacity: 0.52;
+}
+
+.score-row.is-offline .player-name,
+.setup-player-row.is-offline .player-name {
+  color: var(--ink-muted);
+}
+
+.tiny-tag.offline {
+  background: #f3f4f6;
+  color: #6b7280;
+  border: 1px dashed #d1d5db;
+}
+
+.host-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.host-mini-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.host-mini-btn.danger:hover {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.connection-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border-radius: var(--radius-md);
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
 .score-val {
   font-family: var(--font-mono);
   font-weight: 800;
