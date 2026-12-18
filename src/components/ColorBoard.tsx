@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Crosshair, ZoomIn, ZoomOut } from 'lucide-react';
+import { Crosshair, Moon, Sun, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   BOARD_COLS,
   COLOR_BOARD,
@@ -18,6 +18,20 @@ interface ColorBoardProps {
   selectedCellId: string | null;
   onSelectCell: (cellId: string) => void;
   onQuickConfirmCell?: (cellId: string) => void;
+}
+
+type BoardBackgroundMode = 'dark' | 'light';
+
+const BOARD_BG_STORAGE_KEY = 'loyolas_board_bg_v1';
+
+function loadSavedBoardBg(): BoardBackgroundMode {
+  if (typeof window === 'undefined') return 'dark';
+  try {
+    const saved = window.localStorage.getItem(BOARD_BG_STORAGE_KEY);
+    return saved === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
 }
 
 const ZOOM_PRESETS = [
@@ -47,6 +61,16 @@ export const ColorBoard: React.FC<ColorBoardProps> = ({
   const [zoomScale, setZoomScale] = useState<number>(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 1.8 : 1
   );
+  const [boardBg, setBoardBg] = useState<BoardBackgroundMode>(() => loadSavedBoardBg());
+
+  const handleChangeBoardBg = (mode: BoardBackgroundMode) => {
+    setBoardBg(mode);
+    try {
+      window.localStorage.setItem(BOARD_BG_STORAGE_KEY, mode);
+    } catch {
+      // ignorar
+    }
+  };
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const pinchStartRef = useRef<{ dist: number; scale: number } | null>(null);
@@ -178,50 +202,77 @@ export const ColorBoard: React.FC<ColorBoardProps> = ({
           )}
         </div>
 
-        <div className="zoom-controls" role="group" aria-label="Controles de zoom del tablero">
-          <button
-            type="button"
-            className="zoom-btn"
-            aria-label="Alejar"
-            onClick={() => setZoomScale((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
-          >
-            <ZoomOut size={14} />
-          </button>
-          {ZOOM_PRESETS.map((preset) => (
+        <div className="board-toolbar-actions">
+          <div className="zoom-controls" role="group" aria-label="Fondo del tablero de crayolas">
             <button
-              key={preset.label}
+              id="board-bg-dark-btn"
               type="button"
-              className={`zoom-btn ${Math.abs(zoomScale - preset.scale) < 0.25 ? 'active' : ''}`}
-              onClick={() => setZoomScale(preset.scale)}
+              className={`zoom-btn ${boardBg === 'dark' ? 'active' : ''}`}
+              aria-pressed={boardBg === 'dark'}
+              title="Fondo oscuro"
+              onClick={() => handleChangeBoardBg('dark')}
             >
-              {preset.label}
+              <Moon size={13} />
+              <span>Oscuro</span>
             </button>
-          ))}
-          <button
-            type="button"
-            className="zoom-btn"
-            aria-label="Acercar"
-            onClick={() => setZoomScale((z) => Math.min(3, Number((z + 0.5).toFixed(1))))}
-          >
-            <ZoomIn size={14} />
-          </button>
-          {(revealTargetId || secretPreviewTargetId) && (
+            <button
+              id="board-bg-light-btn"
+              type="button"
+              className={`zoom-btn ${boardBg === 'light' ? 'active' : ''}`}
+              aria-pressed={boardBg === 'light'}
+              title="Fondo claro"
+              onClick={() => handleChangeBoardBg('light')}
+            >
+              <Sun size={13} />
+              <span>Claro</span>
+            </button>
+          </div>
+
+          <div className="zoom-controls" role="group" aria-label="Controles de zoom del tablero">
             <button
               type="button"
               className="zoom-btn"
-              title="Centrar en el color objetivo"
-              aria-label="Centrar en el color objetivo"
-              onClick={() => scrollToCell(revealTargetId || secretPreviewTargetId)}
+              aria-label="Alejar"
+              onClick={() => setZoomScale((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
             >
-              <Crosshair size={14} />
+              <ZoomOut size={14} />
             </button>
-          )}
+            {ZOOM_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className={`zoom-btn ${Math.abs(zoomScale - preset.scale) < 0.25 ? 'active' : ''}`}
+                onClick={() => setZoomScale(preset.scale)}
+              >
+                {preset.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="zoom-btn"
+              aria-label="Acercar"
+              onClick={() => setZoomScale((z) => Math.min(3, Number((z + 0.5).toFixed(1))))}
+            >
+              <ZoomIn size={14} />
+            </button>
+            {(revealTargetId || secretPreviewTargetId) && (
+              <button
+                type="button"
+                className="zoom-btn"
+                title="Centrar en el color objetivo"
+                aria-label="Centrar en el color objetivo"
+                onClick={() => scrollToCell(revealTargetId || secretPreviewTargetId)}
+              >
+                <Crosshair size={14} />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
       <div
         ref={viewportRef}
-        className="board-scroll-viewport"
+        className={`board-scroll-viewport ${boardBg === 'light' ? 'tray-light' : ''}`}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
